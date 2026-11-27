@@ -1,0 +1,350 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// 1. User — 6 roles: EMPLOYEE, VERIFIER, CLIENT_AUTHORISER, HR_TADA_COORDINATOR, FINANCE, ADMIN
+model User {
+  id                  String    @id @default(cuid())
+  name                String
+  mobile              String    @unique
+  passwordHash        String
+  role                String    // EMPLOYEE | VERIFIER | CLIENT_AUTHORISER | HR_TADA_COORDINATOR | FINANCE | ADMIN
+  mustResetPassword   Boolean   @default(true)
+  failedLoginAttempts Int       @default(0)
+  lockedUntil         DateTime?
+  active              Boolean   @default(true)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  employeeProfile     Employee?        @relation("UserEmployee")
+  verifiedEmployees   Employee[]       @relation("VerifierEmployees")
+  uploadedAttachments Attachment[]     @relation("AttachmentUploader")
+  confirmedOcrRecords OcrRecord[]      @relation("OcrConfirmer")
+  approvalActions     ApprovalAction[] @relation("ApprovalActor")
+  resolvedFlags       ClaimFlag[]      @relation("FlagResolver")
+  auditLogs           AuditLog[]       @relation("AuditActor")
+  frozenBatches       ClaimBatch[]     @relation("BatchFreezer")
+  recordedPayments    Payment[]        @relation("PaymentRecorder")
+
+  @@index([mobile])
+  @@index([role])
+}
+
+// 2. Employee Master
+model Employee {
+  id             String   @id @default(cuid())
+  employeeId     String   @unique
+  name           String
+  mobile         String   @unique
+  email          String?
+  clientDivision String
+  grade          String   @default("Standard")
+  verifierId     String?
+  userId         String?  @unique
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  verifier User?       @relation("VerifierEmployees", fields: [verifierId], references: [id])
+  user     User?       @relation("UserEmployee", fields: [userId], references: [id])
+  vehicles Vehicle[]
+  claims   TadaClaim[]
+
+  @@index([employeeId])
+  @@index([verifierId])
+  @@index([clientDivision])
+}
+
+// 3. Vehicle Master
+model Vehicle {
+  id            String   @id @default(cuid())
+  vehicleNumber String   @unique
+  type          String   // Bike | Car | Other
+  employeeId    String
+  active        Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId])
+  @@index([vehicleNumber])
+}
+
+// 4. Claim Cycle Configuration (default 10th & 25th cut-offs)
+model ClaimCycle {
+  id                 String   @id @default(cuid())
+  name               String   @unique
+  startDate          DateTime
+  endDate            DateTime
+  cutOffDate         DateTime
+  lateSubmissionRule String   @default("FLAG") // FLAG | BLOCK
+  status             String   @default("OPEN") // OPEN | CLOSED
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  claims  TadaClaim[]
+  batches ClaimBatch[]
+
+  @@index([status])
+}
+
+// 5. TADA Claim (persistently saved for both Client Authoriser and HR TADA Coordinator)
+model TadaClaim {
+  id                String    @id @default(cuid())
+  claimRef          String    @unique
+  employeeId        String
+  cycleId           String
+  travelDate        DateTime
+  fromLocation      String
+  toLocation        String
+  purpose           String
+  claimCategory     String    @default("Travel & Fuel")
+  travelMode        String    // Bike | Car | Public Transport | Other
+  openingKm         Float?
+  closingKm         Float?
+  claimedDistance   Float     @default(0)
+  verifiedDistance  Float?
+  travelAmount      Float     @default(0)
+  dailyAllowance    Float     @default(0)
+  totalAmount       Float     @default(0)
+  status            String    @default("SUBMITTED")
+  // DRAFT | SUBMITTED | VERIFIER_APPROVED | VERIFIER_REJECTED | VERIFIER_RETURNED
+  // CLIENT_APPROVED | CLIENT_REJECTED | CLIENT_RETURNED
+  // HR_APPROVED | HR_REJECTED | HR_RETURNED | BATCH_INCLUDED | INVOICED | PAID
+  savedByClientAuth Boolean   @default(true)
+  savedByHr         Boolean   @default(true)
+  isAdjustment      Boolean   @default(false)
+  parentClaimId     String?
+  batchId           String?
+  submittedAt       DateTime  @default(now())
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  employee        Employee         @relation(fields: [employeeId], references: [id])
+  cycle           ClaimCycle       @relation(fields: [cycleId], references: [id])
+  batch           ClaimBatch?      @relation(fields: [batchId], references: [id])
+  attachments     Attachment[]
+  approvalActions ApprovalAction[]
+  flags           ClaimFlag[]
+
+  @@index([claimRef])
+  @@index([employeeId, cycleId])
+  @@index([status])
+  @@index([batchId])
+}
+
+// 6. Attachment (stored outside public/ with UUID filenames & SHA-256 hash)
+model Attachment {
+  id               String   @id @default(cuid())
+  claimId          String
+  originalFilename String
+  storedFilename   String   @unique
+  mimeType         String
+  fileSize         Int
+  sha256Hash       String
+  category         String   @default("BILL") // BILL | TRAVEL_SHEET | APPROVAL_EVIDENCE | OTHER
+  uploadedById     String
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  claim            TadaClaim        @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  uploadedBy       User             @relation("AttachmentUploader", fields: [uploadedById], references: [id])
+  ocrRecord        OcrRecord?
+  evidenceForItems ApprovalAction[] @relation("ApprovalEvidence")
+
+  @@index([claimId])
+  @@index([sha256Hash])
+}
+
+// 7. OCR Record (raw OCR + confirmed values both retained)
+model OcrRecord {
+  id                     String    @id @default(cuid())
+  attachmentId           String    @unique
+  rawText                String?
+  extractedBillDate      String?
+  extractedBillNumber    String?
+  extractedVendor        String?
+  extractedFuelType      String?
+  extractedQuantity      Float?
+  extractedRate          Float?
+  extractedTotal         Float?
+  extractedVehicleNumber String?
+  confidenceJson         String?   // JSON string of per-field confidences & overall score
+  confirmedValuesJson    String?   // JSON string of human-confirmed values
+  confirmedById          String?
+  confirmedAt            DateTime?
+  status                 String    @default("PENDING") // PENDING | COMPLETED | FAILED | CONFIRMED
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  attachment  Attachment @relation(fields: [attachmentId], references: [id], onDelete: Cascade)
+  confirmedBy User?      @relation("OcrConfirmer", fields: [confirmedById], references: [id])
+}
+
+// 8. Allowance Rule (policies & limits)
+model AllowanceRule {
+  id                   String    @id @default(cuid())
+  category             String
+  travelMode           String
+  gradeOrCity          String    @default("All")
+  reimbursementMethod  String    @default("PER_KM") // PER_KM | ACTUAL_BILL
+  ratePerKm            Float     @default(0)
+  dailyAllowanceRate   Float     @default(0)
+  maxLimit             Float     @default(5000)
+  distanceTolerancePct Float     @default(20)
+  effectiveFrom        DateTime  @default(now())
+  effectiveTo          DateTime?
+  active               Boolean   @default(true)
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  @@index([travelMode])
+}
+
+// 9. Approval Action (Verifier L1 -> Client Authoriser L2 -> HR Coordinator)
+model ApprovalAction {
+  id                   String   @id @default(cuid())
+  claimId              String
+  level                String   // VERIFIER | CLIENT_AUTHORISER | HR_COORDINATOR
+  action               String   // APPROVED | REJECTED | RETURNED
+  userId               String
+  reasonCode           String?
+  originalNote         String?
+  remarks              String
+  helperUsed           Boolean  @default(false)
+  evidenceAttachmentId String?
+  createdAt            DateTime @default(now())
+
+  claim              TadaClaim   @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  user               User        @relation("ApprovalActor", fields: [userId], references: [id])
+  evidenceAttachment Attachment? @relation("ApprovalEvidence", fields: [evidenceAttachmentId], references: [id])
+
+  @@index([claimId])
+  @@index([userId])
+}
+
+// 10. Claim Batch (HR Post-Authorisation Consolidation)
+model ClaimBatch {
+  id                  String    @id @default(cuid())
+  batchRef            String    @unique
+  cycleId             String
+  clientDivision      String
+  totalAmount         Float     @default(0)
+  manualVerifiedTotal Float?
+  employeeCount       Int       @default(0)
+  claimCount          Int       @default(0)
+  status              String    @default("DRAFT") // DRAFT | FROZEN | INVOICED | PAID
+  frozenAt            DateTime?
+  frozenById          String?
+  pdfPackPath         String?
+  excelPath           String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  cycle    ClaimCycle  @relation(fields: [cycleId], references: [id])
+  frozenBy User?       @relation("BatchFreezer", fields: [frozenById], references: [id])
+  claims   TadaClaim[]
+  invoice  Invoice?
+
+  @@index([batchRef])
+  @@index([cycleId])
+}
+
+// 11. Invoice (Finance Team & HR Client Sharing)
+model Invoice {
+  id                 String    @id @default(cuid())
+  batchId            String    @unique
+  invoiceNumber      String    @unique
+  invoiceDate        DateTime
+  invoiceAmount      Float
+  varianceReason     String?
+  invoicePdfPath     String?
+  invoicePdfName     String?
+  sharedWithClientAt DateTime?
+  sharingMethod      String?
+  sharingRecipient   String?
+  sharingNotes       String?
+  status             String    @default("PENDING") // PENDING | SHARED | PARTIAL | PAID | DISPUTED
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  batch    ClaimBatch @relation(fields: [batchId], references: [id])
+  payments Payment[]
+
+  @@index([invoiceNumber])
+  @@index([status])
+}
+
+// 12. Payment Tracking & Closure
+model Payment {
+  id             String   @id @default(cuid())
+  invoiceId      String
+  paymentDate    DateTime
+  amountReceived Float
+  transactionRef String
+  balance        Float
+  status         String   @default("PENDING") // PENDING | PARTIAL | PAID | DISPUTED
+  remarks        String?
+  recordedById   String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  invoice    Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  recordedBy User?   @relation("PaymentRecorder", fields: [recordedById], references: [id])
+
+  @@index([invoiceId])
+}
+
+// 13. Audit Log (Immutable activity history)
+model AuditLog {
+  id                String   @id @default(cuid())
+  userId            String?
+  action            String
+  entityType        String
+  entityId          String
+  previousValueJson String?
+  newValueJson      String?
+  ipAddress         String?
+  createdAt         DateTime @default(now())
+
+  user User? @relation("AuditActor", fields: [userId], references: [id])
+
+  @@index([entityType, entityId])
+  @@index([userId])
+  @@index([createdAt])
+}
+
+// 14. Claim Flag (9 automatic flag types)
+model ClaimFlag {
+  id             String    @id @default(cuid())
+  claimId        String
+  flagType       String
+  // DUPLICATE_FILE | AMOUNT_MISMATCH | DATE_EXCEPTION | VEHICLE_MISMATCH
+  // POLICY_LIMIT | LOW_OCR_CONFIDENCE | DISTANCE_MISMATCH | MISSING_DOCUMENT | ODOMETER_INVALID
+  severity       String    @default("MEDIUM") // LOW | MEDIUM | HIGH
+  details        String
+  resolvedById   String?
+  resolvedAt     DateTime?
+  resolutionNote String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  claim      TadaClaim @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  resolvedBy User?     @relation("FlagResolver", fields: [resolvedById], references: [id])
+
+  @@index([claimId])
+  @@index([flagType])
+}
+
+// 15. System Setting (Admin configuration)
+model SystemSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}

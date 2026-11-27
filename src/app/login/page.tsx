@@ -1,0 +1,190 @@
+"use client";
+
+import React, { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Button, Input } from "@/components/ui/primitives";
+import { Lock, Phone, ShieldCheck, ArrowRight, Sparkles } from "lucide-react";
+import { toast } from "sonner";
+
+const SEED_ACCOUNTS = [
+  { label: "Employee (Arun)", mobile: "9000000006", badge: "EMP001" },
+  { label: "Employee (Meena)", mobile: "9000000007", badge: "EMP002" },
+  { label: "Employee (Karthik)", mobile: "9000000008", badge: "EMP003" },
+  { label: "Verifier (Rajesh)", mobile: "9000000003", badge: "L1" },
+  { label: "Client Auth (Priya)", mobile: "9000000004", badge: "L2" },
+  { label: "HR Coordinator", mobile: "9000000002", badge: "HR" },
+  { label: "Finance (Suresh)", mobile: "9000000005", badge: "FIN" },
+  { label: "Admin (Vikram)", mobile: "9000000001", badge: "ADM" },
+];
+
+export default function LoginPage() {
+  const router = useRouter();
+  const [mobile, setMobile] = useState("");
+  const [password, setPassword] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (!/^\d{10}$/.test(mobile)) {
+      setError("Please enter a valid 10-digit mobile number.");
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mobile, password }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Login failed");
+        toast.error(data.error || "Login failed");
+      } else {
+        toast.success(`Welcome, ${data.user.name}`);
+        router.push(data.redirectTo);
+        router.refresh();
+      }
+    } catch {
+      setError("Unable to reach server. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="min-h-screen bg-[#050611] relative flex items-center justify-center p-4 overflow-hidden">
+      {/* Ambient Cosmic Orbs */}
+      <div className="pointer-events-none fixed inset-0">
+        <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-[780px] h-[420px] rounded-full bg-violet-600/25 blur-[130px]" />
+        <div className="absolute bottom-0 right-1/4 w-[480px] h-[320px] rounded-full bg-cyan-500/15 blur-[120px]" />
+      </div>
+
+      <div className="relative z-10 w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        {/* Left Visual Brand Panel with Uploaded Logo */}
+        <div className="lg:col-span-5 cosmic-card rounded-3xl p-6 flex flex-col justify-between border border-violet-400/25">
+          <div className="space-y-4">
+            <Link href="/" className="inline-flex items-center gap-2 text-xs text-slate-400 hover:text-white">
+              ← Back to Overview
+            </Link>
+            <div className="rounded-2xl overflow-hidden border border-violet-400/35 shadow-glow-md">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/logo.jpg"
+                alt="TripTally Logo"
+                className="w-full h-48 object-cover"
+              />
+            </div>
+            <div>
+              <h2 className="text-xl font-bold text-white">
+                Travel &amp; Daily Allowance <span className="text-gradient-brand">Reimagined</span>
+              </h2>
+              <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
+                Sign in with your registered 10-digit mobile number. Protected by Argon/Bcrypt
+                hashing, signed HTTP-only cookies, and 5-attempt lockout protection.
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-6 pt-4 border-t border-white/10 space-y-2">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-violet-300 flex items-center gap-1.5">
+              <Sparkles className="h-3.5 w-3.5 text-cyan-300" />
+              Quick Fill Seed Users (pw: TripTally@123)
+            </p>
+            <div className="grid grid-cols-2 gap-1.5">
+              {SEED_ACCOUNTS.map((acc) => (
+                <button
+                  key={acc.mobile}
+                  type="button"
+                  onClick={() => {
+                    setMobile(acc.mobile);
+                    setPassword("TripTally@123");
+                    setError(null);
+                  }}
+                  className="text-left rounded-lg border border-white/10 bg-white/[0.03] hover:bg-violet-500/15 hover:border-violet-400/40 px-2.5 py-1.5 transition"
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[11px] font-medium text-slate-200 truncate">
+                      {acc.label}
+                    </span>
+                    <span className="text-[9px] font-mono text-cyan-300">{acc.badge}</span>
+                  </div>
+                  <p className="text-[10px] font-mono text-slate-500">{acc.mobile}</p>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Right Sign-In Form */}
+        <div className="lg:col-span-7 cosmic-card rounded-3xl p-7 sm:p-10 flex flex-col justify-center border border-violet-400/25">
+          <div className="mb-7">
+            <div className="inline-flex items-center gap-2 rounded-full bg-violet-500/15 border border-violet-400/30 px-3 py-1 text-xs text-violet-200 mb-3">
+              <ShieldCheck className="h-3.5 w-3.5 text-cyan-300" />
+              Role-Based Secure Access
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-bold text-white">Sign in to TripTally</h1>
+            <p className="text-sm text-slate-400 mt-1">
+              Enter your 10-digit mobile number and password to access your dashboard.
+            </p>
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-5">
+            {error && (
+              <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">
+                {error}
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                10-Digit Mobile Number
+              </label>
+              <div className="relative">
+                <Phone className="h-4 w-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Input
+                  type="tel"
+                  maxLength={10}
+                  inputMode="numeric"
+                  placeholder="9000000006"
+                  value={mobile}
+                  onChange={(e) => setMobile(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                  className="pl-10"
+                  required
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                Password
+              </label>
+              <div className="relative">
+                <Lock className="h-4 w-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Input
+                  type="password"
+                  placeholder="Enter your password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="pl-10"
+                  required
+                />
+              </div>
+            </div>
+
+            <Button type="submit" size="lg" loading={loading} className="w-full">
+              Sign In <ArrowRight className="h-4 w-4" />
+            </Button>
+          </form>
+
+          <p className="text-[11px] text-slate-500 mt-6 text-center">
+            Forgot your password? Contact your TripTally Administrator for an assisted reset.
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
