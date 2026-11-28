@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { getClientIp, requireApiAuth } from "@/lib/auth";
 import { ROLES } from "@/lib/constants";
 import { logAudit } from "@/lib/audit";
+import { createNotification } from "@/lib/notifications";
 
 async function canAccessMessages(
   user: { id: string; role: string; employeeProfile?: { id: string } | null },
@@ -94,6 +95,39 @@ export async function POST(
     newValue: { messagePreview: message.slice(0, 120) },
     ipAddress: getClientIp(req),
   });
+
+  // Notify the other party immediately!
+  if (auth.user.role === ROLES.EMPLOYEE) {
+    if (claim.employee.verifierId) {
+      await createNotification({
+        userId: claim.employee.verifierId,
+        title: `New Message on ${claim.claimRef}`,
+        body: `${auth.user.name}: "${message.slice(0, 90)}"`,
+        type: "MESSAGE",
+        entityId: claim.id,
+        link: "/verifier",
+      });
+    }
+    if (claim.employee.hrCoordinatorId) {
+      await createNotification({
+        userId: claim.employee.hrCoordinatorId,
+        title: `Employee Message on ${claim.claimRef}`,
+        body: `${auth.user.name}: "${message.slice(0, 90)}"`,
+        type: "MESSAGE",
+        entityId: claim.id,
+        link: "/hr/claims",
+      });
+    }
+  } else if (claim.employee.userId && claim.employee.userId !== auth.user.id) {
+    await createNotification({
+      userId: claim.employee.userId,
+      title: `New Message on ${claim.claimRef}`,
+      body: `${auth.user.name}: "${message.slice(0, 90)}"`,
+      type: "MESSAGE",
+      entityId: claim.id,
+      link: "/employee/history",
+    });
+  }
 
   return NextResponse.json({ message: created }, { status: 201 });
 }

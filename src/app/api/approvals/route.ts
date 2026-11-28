@@ -4,6 +4,7 @@ import { getClientIp, requireApiAuth } from "@/lib/auth";
 import { ROLES } from "@/lib/constants";
 import { validateAndSaveUpload } from "@/lib/file-utils";
 import { logAudit } from "@/lib/audit";
+import { createNotification, notifyRoleUsers } from "@/lib/notifications";
 
 /**
  * Enforces the UPDATED 3-stage TADA approval sequence:
@@ -236,6 +237,57 @@ export async function POST(req: NextRequest) {
       },
       ipAddress: getClientIp(req),
     });
+
+    // Real-time Notifications for Employee + Next Stage Owner
+    if (claim.employee.userId) {
+      await createNotification({
+        userId: claim.employee.userId,
+        title: `Claim ${claim.claimRef} ${action} (${level})`,
+        body: `${user.name} marked your claim ${action}: "${finalRemarks.slice(0, 100)}"`,
+        type: action === "APPROVED" ? "APPROVAL" : "CLAIM_STATUS",
+        entityId: claim.id,
+        link: "/employee/history",
+      });
+    }
+    if (action === "APPROVED" && level === "VERIFIER") {
+      if (claim.employee.hrCoordinatorId) {
+        await createNotification({
+          userId: claim.employee.hrCoordinatorId,
+          title: `L1 Verified: ${claim.claimRef} Ready for HR Review`,
+          body: `${claim.employee.name}'s claim (₹${claim.totalAmount.toFixed(2)}) passed Verifier L1.`,
+          type: "APPROVAL",
+          entityId: claim.id,
+          link: "/hr",
+        });
+      } else {
+        await notifyRoleUsers(ROLES.HR_TADA_COORDINATOR, {
+          title: `L1 Verified: ${claim.claimRef} Ready for HR Review`,
+          body: `${claim.employee.name}'s claim (₹${claim.totalAmount.toFixed(2)}) passed Verifier L1.`,
+          type: "APPROVAL",
+          entityId: claim.id,
+          link: "/hr",
+        });
+      }
+    } else if (action === "APPROVED" && level === "HR_COORDINATOR") {
+      if (claim.employee.clientAuthoriserId) {
+        await createNotification({
+          userId: claim.employee.clientAuthoriserId,
+          title: `L2 HR Approved: ${claim.claimRef} Ready for Client Auth`,
+          body: `${claim.employee.name}'s claim (₹${claim.totalAmount.toFixed(2)}) awaits Level 3 authorisation.`,
+          type: "APPROVAL",
+          entityId: claim.id,
+          link: "/client-authoriser",
+        });
+      } else {
+        await notifyRoleUsers(ROLES.CLIENT_AUTHORISER, {
+          title: `L2 HR Approved: ${claim.claimRef} Ready for Client Auth`,
+          body: `${claim.employee.name}'s claim (₹${claim.totalAmount.toFixed(2)}) awaits Level 3 authorisation.`,
+          type: "APPROVAL",
+          entityId: claim.id,
+          link: "/client-authoriser",
+        });
+      }
+    }
 
     return NextResponse.json({ approval, claim: updatedClaim });
   } catch (err) {

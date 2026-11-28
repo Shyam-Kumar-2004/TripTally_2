@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { getClientIp, requireApiAuth } from "@/lib/auth";
 import { ROLES } from "@/lib/constants";
 import { logAudit } from "@/lib/audit";
+import { notifyRoleUsers } from "@/lib/notifications";
 
 export async function POST(req: NextRequest) {
   const auth = await requireApiAuth(req, [ROLES.FINANCE, ROLES.HR_TADA_COORDINATOR]);
@@ -93,6 +94,23 @@ export async function POST(req: NextRequest) {
       },
       ipAddress: getClientIp(req),
     });
+
+    await Promise.all([
+      notifyRoleUsers(ROLES.HR_TADA_COORDINATOR, {
+        title: `Payment Recorded for ${invoice.invoiceNumber} (${nextStatus})`,
+        body: `Received ₹${amountReceived.toFixed(2)} (Ref: ${transactionRef}). Balance: ₹${balance.toFixed(2)}.`,
+        type: "INVOICE",
+        entityId: invoice.id,
+        link: "/hr/invoices",
+      }),
+      notifyRoleUsers(ROLES.CLIENT_AUTHORISER, {
+        title: `Payment Recorded for ${invoice.invoiceNumber} (${nextStatus})`,
+        body: `Received ₹${amountReceived.toFixed(2)} (Ref: ${transactionRef}). Balance: ₹${balance.toFixed(2)}.`,
+        type: "INVOICE",
+        entityId: invoice.id,
+        link: "/client-authoriser/invoices",
+      }),
+    ]);
 
     return NextResponse.json({ payment, invoiceStatus: nextStatus }, { status: 201 });
   } catch (err) {

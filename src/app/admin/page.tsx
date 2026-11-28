@@ -89,13 +89,8 @@ export default function AdminOverviewPage() {
           {[
             {
               title: "Workflow Assignment Matrix",
-              desc: "Assign Verifier (L1), HR Coordinator (L2), and Client Authoriser (L3) for every employee.",
+              desc: "Assign Verifier (L1), HR Coordinator (L2), and Client Authoriser (L3) for every employee and provision new employees.",
               href: "/admin/workflows",
-            },
-            {
-              title: "Create Employees & Vehicles",
-              desc: "Provision new employee accounts, assign divisions, and map registered vehicles.",
-              href: "/admin/masters",
             },
             {
               title: "User & Role Access Control",

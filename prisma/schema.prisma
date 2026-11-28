@@ -33,6 +33,7 @@ model User {
   frozenBatches       ClaimBatch[]     @relation("BatchFreezer")
   recordedPayments    Payment[]        @relation("PaymentRecorder")
   sentMessages        ClaimMessage[]   @relation("MessageSender")
+  notifications       Notification[]   @relation("UserNotifications")
 
   @@index([mobile])
   @@index([role])
@@ -83,7 +84,7 @@ model Vehicle {
   @@index([vehicleNumber])
 }
 
-// 4. Claim Cycle Configuration (default 10th & 25th cut-offs)
+// 4. Claim Cycle Configuration (auto-starts on startDate and auto-ends on endDate)
 model ClaimCycle {
   id                 String   @id @default(cuid())
   name               String   @unique
@@ -91,7 +92,8 @@ model ClaimCycle {
   endDate            DateTime
   cutOffDate         DateTime
   lateSubmissionRule String   @default("FLAG") // FLAG | BLOCK
-  status             String   @default("OPEN") // OPEN | CLOSED
+  autoSchedule       Boolean  @default(true)
+  status             String   @default("OPEN") // SCHEDULED | OPEN | CLOSED
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
@@ -369,5 +371,23 @@ model ClaimMessage {
   sender User      @relation("MessageSender", fields: [senderId], references: [id])
 
   @@index([claimId])
+  @@index([createdAt])
+}
+
+// 17. Per-User Notifications (Messages, Claim Status Changes, Approvals, Invoices)
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  body      String
+  type      String   @default("CLAIM_STATUS") // MESSAGE | CLAIM_STATUS | APPROVAL | BATCH | INVOICE
+  entityId  String?
+  link      String?
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation("UserNotifications", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, read])
   @@index([createdAt])
 }

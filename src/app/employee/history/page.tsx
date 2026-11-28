@@ -142,7 +142,9 @@ export default function EmployeeHistoryPage() {
                         </span>
                       </div>
                       <p className="text-sm font-medium text-white">
-                        {c.fromLocation} → {c.toLocation}{" "}
+                        {c.fromLocation || c.toLocation
+                          ? `${c.fromLocation} → ${c.toLocation}`
+                          : c.claimCategory}{" "}
                         <span className="text-xs text-slate-400 font-normal">
                           ({c.travelMode} · {c.claimedDistance} km · {c.attachments.length} bill
                           {c.attachments.length === 1 ? "" : "s"})

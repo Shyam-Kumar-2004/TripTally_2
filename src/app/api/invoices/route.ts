@@ -4,6 +4,7 @@ import { getClientIp, requireApiAuth } from "@/lib/auth";
 import { ROLES } from "@/lib/constants";
 import { validateAndSaveUpload } from "@/lib/file-utils";
 import { logAudit } from "@/lib/audit";
+import { notifyRoleUsers } from "@/lib/notifications";
 
 export async function GET(req: NextRequest) {
   const auth = await requireApiAuth(req, [
@@ -124,6 +125,23 @@ export async function POST(req: NextRequest) {
       },
       ipAddress: getClientIp(req),
     });
+
+    await Promise.all([
+      notifyRoleUsers(ROLES.HR_TADA_COORDINATOR, {
+        title: `Invoice ${invoiceNumber} Raised by Finance`,
+        body: `Invoice for batch ${batch.batchRef} (₹${invoiceAmount.toFixed(2)}) is ready to share with ${batch.clientDivision}.`,
+        type: "INVOICE",
+        entityId: invoice.id,
+        link: "/hr/invoices",
+      }),
+      notifyRoleUsers(ROLES.CLIENT_AUTHORISER, {
+        title: `Invoice ${invoiceNumber} Raised by Finance`,
+        body: `Invoice for batch ${batch.batchRef} (₹${invoiceAmount.toFixed(2)}) has been uploaded.`,
+        type: "INVOICE",
+        entityId: invoice.id,
+        link: "/client-authoriser/invoices",
+      }),
+    ]);
 
     return NextResponse.json({ invoice }, { status: 201 });
   } catch (err) {

@@ -2,8 +2,8 @@
 
 import React, { useEffect, useState } from "react";
 import { AppShell } from "@/components/layout/AppShell";
-import { Button, Card, Select } from "@/components/ui/primitives";
-import { GitBranch, Save, ArrowRight } from "lucide-react";
+import { Button, Card, Input, Select } from "@/components/ui/primitives";
+import { GitBranch, Save, ArrowRight, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 
 interface SimpleUser {
@@ -31,6 +31,42 @@ export default function AdminWorkflowsPage() {
     Record<string, { verifierId: string; hrCoordinatorId: string; clientAuthoriserId: string }>
   >({});
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [newEmpId, setNewEmpId] = useState("");
+  const [newName, setNewName] = useState("");
+  const [newMobile, setNewMobile] = useState("");
+  const [newClient, setNewClient] = useState("Infosys");
+  const [creatingEmp, setCreatingEmp] = useState(false);
+
+  async function handleCreateEmployee(e: React.FormEvent) {
+    e.preventDefault();
+    setCreatingEmp(true);
+    try {
+      const res = await fetch("/api/employees", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          employeeId: newEmpId,
+          name: newName,
+          mobile: newMobile,
+          clientDivision: newClient,
+          verifierId: verifiers[0]?.id || "",
+          hrCoordinatorId: hrList[0]?.id || "",
+          clientAuthoriserId: clientAuthList[0]?.id || "",
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok) toast.error(d.error || "Failed to create employee");
+      else {
+        toast.success(`Created employee ${newEmpId} (default pw: TripTally@123)`);
+        setNewEmpId("");
+        setNewName("");
+        setNewMobile("");
+        load();
+      }
+    } finally {
+      setCreatingEmp(false);
+    }
+  }
 
   async function load() {
     const res = await fetch("/api/employees");
@@ -111,6 +147,42 @@ export default function AdminWorkflowsPage() {
           <span className="rounded-xl bg-emerald-500/15 border border-emerald-400/35 px-3 py-1.5 text-emerald-300">
             4. Client Authoriser (Level 3)
           </span>
+        </Card>
+
+        <Card className="space-y-3">
+          <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+            <UserPlus className="h-4 w-4 text-violet-400" /> Provision New Employee
+          </h3>
+          <form onSubmit={handleCreateEmployee} className="grid grid-cols-1 sm:grid-cols-5 gap-3">
+            <Input
+              placeholder="EMP004"
+              value={newEmpId}
+              onChange={(e) => setNewEmpId(e.target.value.toUpperCase())}
+              required
+            />
+            <Input
+              placeholder="Full Name"
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              required
+            />
+            <Input
+              placeholder="10-Digit Mobile"
+              maxLength={10}
+              value={newMobile}
+              onChange={(e) => setNewMobile(e.target.value.replace(/\D/g, ""))}
+              required
+            />
+            <Input
+              placeholder="Client / Division"
+              value={newClient}
+              onChange={(e) => setNewClient(e.target.value)}
+              required
+            />
+            <Button type="submit" loading={creatingEmp}>
+              Create Employee
+            </Button>
+          </form>
         </Card>
 
         <Card className="space-y-4">

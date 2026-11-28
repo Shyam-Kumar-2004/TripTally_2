@@ -11,6 +11,7 @@ import { prisma } from "@/lib/prisma";
 import { evaluateClaimFlags } from "@/lib/flags";
 import { generateBatchExcelBuffer, generateClaimsExcelBuffer } from "@/lib/excel";
 import { generateConsolidatedPdfBuffer, generateScopedPdfBuffer } from "@/lib/pdf";
+import { computeScheduledCycleStatus } from "@/lib/cycles";
 
 describe("TripTally Security & File Validation", () => {
   it("validates magic bytes and rejects spoofed or unsupported files", () => {
@@ -224,5 +225,30 @@ describe("TripTally Database, Smart Flags, PDF & Excel Generation", () => {
     } finally {
       await prisma.claimMessage.delete({ where: { id: msg.id } });
     }
+  });
+
+  it("auto-computes cycle SCHEDULED, OPEN, and CLOSED statuses by date", () => {
+    const now = new Date("2026-12-05T12:00:00Z");
+    expect(
+      computeScheduledCycleStatus(
+        new Date("2026-12-10T00:00:00Z"),
+        new Date("2026-12-25T00:00:00Z"),
+        now
+      )
+    ).toBe("SCHEDULED");
+    expect(
+      computeScheduledCycleStatus(
+        new Date("2026-12-01T00:00:00Z"),
+        new Date("2026-12-10T00:00:00Z"),
+        now
+      )
+    ).toBe("OPEN");
+    expect(
+      computeScheduledCycleStatus(
+        new Date("2026-11-01T00:00:00Z"),
+        new Date("2026-11-10T00:00:00Z"),
+        now
+      )
+    ).toBe("CLOSED");
   });
 });

@@ -69,6 +69,10 @@ export function CoordinatorDashboardView({ role }: { role: CoordinatorRole }) {
     returnedCount: 0,
     openFlagsCount: 0,
     batchCount: 0,
+    myApprovalsTotal: 0,
+    myApprovedCount: 0,
+    myHandledAmount: 0,
+    myMessagesCount: 0,
   });
   const [trend, setTrend] = useState<{ date: string; amount: number; count: number }[]>([]);
   const [cycleName, setCycleName] = useState("—");
@@ -107,29 +111,29 @@ export function CoordinatorDashboardView({ role }: { role: CoordinatorRole }) {
       <div className="space-y-6">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <KpiCard
-            title="Pending Your Approval"
+            title="Pending My Approval"
             value={myQueue.length}
             subtitle={formatCurrency(myQueue.reduce((s, c) => s + c.totalAmount, 0))}
             icon={<Clock className="h-5 w-5" />}
             accent="violet"
           />
           <KpiCard
-            title="All Saved Claims"
-            value={stats.totalClaims}
-            subtitle={formatCurrency(stats.totalAmount)}
+            title="My Total Decisions"
+            value={stats.myApprovalsTotal}
+            subtitle={formatCurrency(stats.myHandledAmount)}
             icon={<Database className="h-5 w-5" />}
             accent="cyan"
           />
           <KpiCard
-            title="Ready for Batching"
-            value={readyForBatch.length}
-            subtitle="Passed L1 → L2 → L3"
+            title="Approved by Me"
+            value={stats.myApprovedCount}
+            subtitle={`${readyForBatch.length} batch-ready claims`}
             icon={<CheckCircle2 className="h-5 w-5" />}
             accent="emerald"
           />
           <KpiCard
-            title="Open Flags / Batches"
-            value={`${stats.openFlagsCount} / ${stats.batchCount}`}
+            title="My Frozen Batches"
+            value={stats.batchCount}
             subtitle={`Cycle: ${cycleName}`}
             icon={<AlertTriangle className="h-5 w-5" />}
             accent="amber"

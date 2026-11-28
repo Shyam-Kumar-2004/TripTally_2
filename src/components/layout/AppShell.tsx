@@ -10,13 +10,11 @@ import {
   CheckSquare,
   Users,
   Database,
-  FileWarning,
   CopyCheck,
   Layers,
   FileSpreadsheet,
   Receipt,
   ScrollText,
-  Car,
   CalendarClock,
   SlidersHorizontal,
   Settings,
@@ -24,16 +22,17 @@ import {
   Menu,
   X,
   KeyRound,
-  Bell,
   GitBranch,
   PanelLeftClose,
   PanelLeftOpen,
+  BarChart3,
 } from "lucide-react";
 import { ROLE_LABELS, UserRole } from "@/lib/constants";
 import { AuthUserDTO } from "@/types";
 import { cn } from "@/lib/utils";
 import { TripTallyLogo } from "@/components/shared/TripTallyLogo";
 import { ThemeToggle } from "@/components/shared/ThemeProvider";
+import { NotificationBell } from "./NotificationBell";
 import { toast } from "sonner";
 
 interface NavItem {
@@ -43,14 +42,15 @@ interface NavItem {
 }
 
 /**
- * Shared identical sidebar navigation for HR TADA Coordinator & Client Authoriser:
- * (Employee Master, Fuel Verification, Distance Verify, Audit Reports removed as requested)
+ * Shared identical sidebar for HR TADA Coordinator & Client Authoriser:
+ * - Missing Docs removed as requested
+ * - Dedicated Analytics sidebar added
  */
 function buildCoordinatorNav(basePath: "/hr" | "/client-authoriser"): NavItem[] {
   return [
     { label: "Dashboard", href: basePath, icon: <LayoutDashboard className="h-4 w-4" /> },
+    { label: "Analytics", href: `${basePath}/analytics`, icon: <BarChart3 className="h-4 w-4" /> },
     { label: "All TADA Claims", href: `${basePath}/claims`, icon: <Database className="h-4 w-4" /> },
-    { label: "Missing Docs", href: `${basePath}/missing-docs`, icon: <FileWarning className="h-4 w-4" /> },
     { label: "Duplicate Claims", href: `${basePath}/duplicates`, icon: <CopyCheck className="h-4 w-4" /> },
     { label: "Claim Batches", href: `${basePath}/batches`, icon: <Layers className="h-4 w-4" /> },
     { label: "PDF / Excel Packs", href: `${basePath}/exports`, icon: <FileSpreadsheet className="h-4 w-4" /> },
@@ -63,9 +63,11 @@ const ROLE_NAV: Record<UserRole, NavItem[]> = {
     { label: "Overview", href: "/employee", icon: <LayoutDashboard className="h-4 w-4" /> },
     { label: "New TADA Claim", href: "/employee/new-claim", icon: <FilePlus2 className="h-4 w-4" /> },
     { label: "Claim History", href: "/employee/history", icon: <History className="h-4 w-4" /> },
+    { label: "Analytics", href: "/employee/analytics", icon: <BarChart3 className="h-4 w-4" /> },
   ],
   VERIFIER: [
     { label: "Overview & Queue", href: "/verifier", icon: <LayoutDashboard className="h-4 w-4" /> },
+    { label: "Analytics", href: "/verifier/analytics", icon: <BarChart3 className="h-4 w-4" /> },
     { label: "Assigned Employees", href: "/verifier/employees", icon: <Users className="h-4 w-4" /> },
     { label: "Decision History", href: "/verifier/history", icon: <CheckSquare className="h-4 w-4" /> },
   ],
@@ -73,14 +75,14 @@ const ROLE_NAV: Record<UserRole, NavItem[]> = {
   CLIENT_AUTHORISER: buildCoordinatorNav("/client-authoriser"),
   FINANCE: [
     { label: "Finance Overview", href: "/finance", icon: <LayoutDashboard className="h-4 w-4" /> },
+    { label: "Analytics", href: "/finance/analytics", icon: <BarChart3 className="h-4 w-4" /> },
     { label: "Invoice Requests", href: "/finance/invoices", icon: <Receipt className="h-4 w-4" /> },
     { label: "Payments & Closure", href: "/finance/payments", icon: <CheckSquare className="h-4 w-4" /> },
   ],
-  // App Administrator (NOT HR Admin): owns user/employee creation, workflow assignment, policies, cycles, app audit & settings
+  // App Administrator: Employee/Vehicle Master removed & no Analytics sidebar per instructions
   ADMIN: [
     { label: "App Admin Overview", href: "/admin", icon: <LayoutDashboard className="h-4 w-4" /> },
     { label: "User & Role Access", href: "/admin/users", icon: <Users className="h-4 w-4" /> },
-    { label: "Employees & Vehicles", href: "/admin/masters", icon: <Car className="h-4 w-4" /> },
     { label: "Workflow Assignment", href: "/admin/workflows", icon: <GitBranch className="h-4 w-4" /> },
     { label: "Claim Cycles", href: "/admin/cycles", icon: <CalendarClock className="h-4 w-4" /> },
     { label: "Allowance Policies", href: "/admin/policies", icon: <SlidersHorizontal className="h-4 w-4" /> },
@@ -126,7 +128,6 @@ export function AppShell({
 
   const renderSidebar = (isCompact: boolean) => (
     <div className="flex h-full flex-col bg-[#080a18]/95 border-r border-violet-500/15 backdrop-blur-xl">
-      {/* Brand Header with New Sharp TripTally Logo */}
       <div className="px-3.5 py-3.5 border-b border-violet-500/15 flex items-center justify-between gap-2">
         <Link href={navItems[0]?.href || "/"} className="min-w-0">
           <TripTallyLogo
@@ -149,7 +150,6 @@ export function AppShell({
         </button>
       </div>
 
-      {/* Role-Filtered Navigation */}
       <nav className="flex-1 overflow-y-auto px-2.5 py-3.5 space-y-1">
         {navItems.map((item) => {
           const active =
@@ -178,9 +178,8 @@ export function AppShell({
         })}
       </nav>
 
-      {/* Bottom Profile Details (moved from top-right!) + Operational Status + Sign Out */}
+      {/* Left-Bottom Profile Card directly above Sign Out */}
       <div className="p-2.5 border-t border-violet-500/15 space-y-2">
-        {/* User Profile Card right above Sign Out */}
         <div
           className={cn(
             "rounded-xl bg-[#0d1127] border border-violet-500/20 p-2.5 flex items-center gap-2.5",
@@ -198,15 +197,14 @@ export function AppShell({
               <p className="text-[11px] font-mono text-slate-400 truncate">
                 {user?.mobile || ""}
               </p>
-              <p className="text-[10px] text-emerald-400 flex items-center gap-1 mt-0.5">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              <p className="text-[10px] text-emerald-400 flex items-center gap-1 mt-0.5 truncate">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shrink-0" />
                 {ROLE_LABELS[role]}
               </p>
             </div>
           )}
         </div>
 
-        {/* Password & Sign Out Buttons */}
         <div className={cn("flex items-center gap-1.5", isCompact && "flex-col")}>
           <Link
             href="/reset-password"
@@ -233,7 +231,6 @@ export function AppShell({
     <div className="min-h-screen bg-[#050611] relative flex">
       <div className="pointer-events-none fixed inset-x-0 top-0 h-80 cosmic-orb-top z-0" />
 
-      {/* Desktop Sidebar (slimmer & collapsible so tables never get cramped) */}
       <aside
         className={cn(
           "hidden lg:block shrink-0 sticky top-0 h-screen z-20 transition-all duration-200",
@@ -243,7 +240,6 @@ export function AppShell({
         {renderSidebar(collapsed)}
       </aside>
 
-      {/* Mobile Drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div className="w-64 max-w-[82vw] h-full relative z-10">{renderSidebar(false)}</div>
@@ -260,9 +256,8 @@ export function AppShell({
         </div>
       )}
 
-      {/* Main Content Area */}
       <div className="flex-1 min-w-0 relative z-10 flex flex-col">
-        {/* Clean Top Header Bar (Theme Switcher + Role Pill; Profile moved to bottom-left!) */}
+        {/* Top Header: Dedicated Notification Bell + Theme Switcher */}
         <header className="sticky top-0 z-20 border-b border-violet-500/15 bg-[#070917]/85 backdrop-blur-xl px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -284,14 +279,10 @@ export function AppShell({
 
           <div className="flex items-center gap-2.5 shrink-0">
             <ThemeToggle />
-            <div className="hidden sm:flex items-center gap-2 rounded-full border border-violet-500/20 bg-white/[0.03] px-3 py-1.5 text-xs text-slate-300">
-              <Bell className="h-3.5 w-3.5 text-violet-400" />
-              <span>{ROLE_LABELS[role]}</span>
-            </div>
+            <NotificationBell />
           </div>
         </header>
 
-        {/* Responsive Main Body */}
         <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto min-w-0">
           {children}
         </main>

@@ -17,6 +17,8 @@ import {
   Send,
   PlusCircle,
   Loader2,
+  ZoomIn,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -39,6 +41,7 @@ interface AllowanceRuleOption {
 
 interface FileOcrItem {
   file: File;
+  previewUrl: string | null;
   scanning: boolean;
   confidence: number;
   duplicateWarning: string | null;
@@ -57,8 +60,6 @@ interface ClaimDraftEntry {
   key: string;
   cycleId: string;
   travelDate: string;
-  fromLocation: string;
-  toLocation: string;
   purpose: string;
   claimCategory: string;
   travelMode: string;
@@ -75,8 +76,6 @@ function makeEmptyEntry(defaultCycleId: string, defaultDa = "300"): ClaimDraftEn
     key: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     cycleId: defaultCycleId,
     travelDate: "",
-    fromLocation: "",
-    toLocation: "",
     purpose: "",
     claimCategory: CLAIM_CATEGORIES[0],
     travelMode: "Bike",
@@ -98,6 +97,7 @@ export default function NewClaimPage() {
   const [empIdCode, setEmpIdCode] = useState("");
   const [entries, setEntries] = useState<ClaimDraftEntry[]>([makeEmptyEntry("")]);
   const [submitting, setSubmitting] = useState(false);
+  const [lightboxImage, setLightboxImage] = useState<{ url: string; name: string } | null>(null);
 
   useEffect(() => {
     Promise.all([
@@ -133,7 +133,6 @@ export default function NewClaimPage() {
       prev.map((e) => {
         if (e.key !== entryKey) return e;
         const next = { ...e, ...patch };
-        // Auto-calc distance from odometer
         if (
           (patch.openingKm !== undefined || patch.closingKm !== undefined) &&
           next.openingKm !== "" &&
@@ -145,7 +144,6 @@ export default function NewClaimPage() {
             next.claimedDistance = String(Number((c - o).toFixed(2)));
           }
         }
-        // Apply policy DA rate when mode switches
         if (patch.travelMode !== undefined) {
           const matchedRule = rules.find((r) => r.travelMode === patch.travelMode);
           if (matchedRule) next.dailyAllowance = String(matchedRule.dailyAllowanceRate);
@@ -155,25 +153,32 @@ export default function NewClaimPage() {
     );
   }
 
-  function updateAttachment(
-    entryKey: string,
-    fileIdx: number,
-    patch: Partial<FileOcrItem>
-  ) {
+  function updateAttachment(entryKey: string, fileIdx: number, patch: Partial<FileOcrItem>) {
     setEntries((prev) =>
       prev.map((e) => {
         if (e.key !== entryKey) return e;
-        const nextAtts = e.attachments.map((a, i) =>
-          i === fileIdx ? { ...a, ...patch } : a
-        );
-        return { ...e, attachments: nextAtts };
+        return {
+          ...e,
+          attachments: e.attachments.map((a, i) => (i === fileIdx ? { ...a, ...patch } : a)),
+        };
       })
     );
   }
 
-  /**
-   * Runs 100% local OCR on EVERY single uploaded image or PDF!
-   */
+  function removeAttachment(entryKey: string, fileIdx: number) {
+    setEntries((prev) =>
+      prev.map((e) => {
+        if (e.key !== entryKey) return e;
+        const target = e.attachments[fileIdx];
+        if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+        return {
+          ...e,
+          attachments: e.attachments.filter((_, i) => i !== fileIdx),
+        };
+      })
+    );
+  }
+
   async function handleFilesAdded(entryKey: string, fileList: FileList | null) {
     if (!fileList || fileList.length === 0) return;
     const incoming = Array.from(fileList);
@@ -189,11 +194,11 @@ export default function NewClaimPage() {
       }
     }
 
-    const startIndex =
-      entries.find((e) => e.key === entryKey)?.attachments.length ?? 0;
+    const startIndex = entries.find((e) => e.key === entryKey)?.attachments.length ?? 0;
 
     const placeholders: FileOcrItem[] = incoming.map((f) => ({
       file: f,
+      previewUrl: f.type.startsWith("image/") ? URL.createObjectURL(f) : null,
       scanning: true,
       confidence: 0,
       duplicateWarning: null,
@@ -210,13 +215,10 @@ export default function NewClaimPage() {
 
     setEntries((prev) =>
       prev.map((e) =>
-        e.key === entryKey
-          ? { ...e, attachments: [...e.attachments, ...placeholders] }
-          : e
+        e.key === entryKey ? { ...e, attachments: [...e.attachments, ...placeholders] } : e
       )
     );
 
-    // Scan EVERY uploaded file via local OCR sequentially/in-parallel
     let extractedSum = 0;
     let firstExtractedDate = "";
 
@@ -269,7 +271,6 @@ export default function NewClaimPage() {
       })
     );
 
-    // Auto-fill entry travelAmount & date if empty
     setEntries((prev) =>
       prev.map((e) => {
         if (e.key !== entryKey) return e;
@@ -291,10 +292,7 @@ export default function NewClaimPage() {
     setEntries((prev) =>
       prev.map((e) => {
         if (e.key !== entryKey) return e;
-        const sumTotal = e.attachments.reduce(
-          (s, a) => s + (parseFloat(a.total) || 0),
-          0
-        );
+        const sumTotal = e.attachments.reduce((s, a) => s + (parseFloat(a.total) || 0), 0);
         const firstDate = e.attachments.find((a) => a.billDate)?.billDate;
         return {
           ...e,
@@ -308,19 +306,21 @@ export default function NewClaimPage() {
   }
 
   function addAnotherEntry() {
-    const defaultCycle = cycles[0]?.id || "";
-    setEntries((prev) => [...prev, makeEmptyEntry(defaultCycle)]);
+    setEntries((prev) => [...prev, makeEmptyEntry(cycles[0]?.id || "")]);
   }
 
   function removeEntry(entryKey: string) {
     if (entries.length === 1) return;
+    const target = entries.find((e) => e.key === entryKey);
+    target?.attachments.forEach((a) => {
+      if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
+    });
     setEntries((prev) => prev.filter((e) => e.key !== entryKey));
   }
 
   async function handleSubmitAll(e: React.FormEvent) {
     e.preventDefault();
 
-    // Client-side pre-checks for duplicate dates & missing bills
     const batchDates = new Set<string>();
     for (let i = 0; i < entries.length; i++) {
       const en = entries[i];
@@ -335,9 +335,7 @@ export default function NewClaimPage() {
         return;
       }
       if (batchDates.has(en.travelDate)) {
-        toast.error(
-          `Entry #${i + 1}: Duplicate date ${en.travelDate} inside this submission. Use unique bill dates.`
-        );
+        toast.error(`Entry #${i + 1}: Duplicate date ${en.travelDate} inside this submission.`);
         return;
       }
       batchDates.add(en.travelDate);
@@ -347,7 +345,7 @@ export default function NewClaimPage() {
         return;
       }
       if (en.attachments.some((a) => a.scanning)) {
-        toast.warning(`Entry #${i + 1}: Please wait a moment for OCR scanning to finish.`);
+        toast.warning(`Entry #${i + 1}: Please wait for OCR scanning to finish.`);
         return;
       }
     }
@@ -358,8 +356,6 @@ export default function NewClaimPage() {
       const serialized = entries.map((en) => ({
         cycleId: en.cycleId,
         travelDate: en.travelDate,
-        fromLocation: en.fromLocation,
-        toLocation: en.toLocation,
         purpose: en.purpose,
         claimCategory: en.claimCategory,
         travelMode: en.travelMode,
@@ -389,9 +385,8 @@ export default function NewClaimPage() {
 
       const res = await fetch("/api/claims", { method: "POST", body: fd });
       const data = await res.json();
-      if (!res.ok) {
-        toast.error(data.error || "Failed to submit claims");
-      } else {
+      if (!res.ok) toast.error(data.error || "Failed to submit claims");
+      else {
         const count = data.claims?.length || 1;
         toast.success(`Successfully submitted ${count} TADA claim(s)!`);
         router.push("/employee/history");
@@ -410,17 +405,17 @@ export default function NewClaimPage() {
     <AppShell
       role="EMPLOYEE"
       title="Submit New TADA Claim(s)"
-      subtitle="Add one or multiple claim entries in one go. Local OCR automatically reads every uploaded bill image & PDF."
+      subtitle="Upload bill photos with live preview & local OCR, add multiple entries in one go, and submit."
     >
       <form onSubmit={handleSubmitAll} className="space-y-6">
-        {/* Top Action Strip */}
         <Card className="flex flex-wrap items-center justify-between gap-3 border-violet-400/25">
           <div>
             <p className="text-sm font-semibold text-white">
               Employee: {empName || "—"} ({empIdCode || "—"})
             </p>
             <p className="text-xs text-slate-400">
-              Each entry requires a unique bill/travel date (same date cannot be repeated).
+              Each claim entry must have a unique bill date. Click any uploaded image thumbnail to
+              zoom.
             </p>
           </div>
           <Button type="button" variant="secondary" onClick={addAnotherEntry}>
@@ -428,7 +423,6 @@ export default function NewClaimPage() {
           </Button>
         </Card>
 
-        {/* Render Each Claim Entry */}
         {entries.map((en, entryIdx) => {
           const activeRule = rules.find((r) => r.travelMode === en.travelMode);
           const odoInvalid =
@@ -481,7 +475,7 @@ export default function NewClaimPage() {
               </div>
 
               <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-                {/* Left: Multi-Image Upload + Per-Image OCR Cards */}
+                {/* Left: Multi-Image Upload + Live Image Preview Thumbnails + Per-Image OCR */}
                 <div className="xl:col-span-5 space-y-3">
                   <div className="grid grid-cols-2 gap-2.5">
                     <label className="rounded-2xl border border-dashed border-cyan-400/40 bg-cyan-500/[0.06] hover:bg-cyan-500/10 p-3.5 flex flex-col items-center justify-center text-center gap-1.5 cursor-pointer transition">
@@ -516,13 +510,13 @@ export default function NewClaimPage() {
                     </label>
                   </div>
 
-                  {/* Per-File Local OCR Verification Cards */}
+                  {/* Per-File Attached Image Preview + OCR Verification Cards */}
                   {en.attachments.length > 0 && (
-                    <div className="space-y-2.5">
+                    <div className="space-y-3">
                       {en.attachments.map((att, fIdx) => (
                         <div
                           key={`${att.file.name}-${fIdx}`}
-                          className="rounded-2xl border border-violet-400/25 bg-white/[0.02] p-3 space-y-2"
+                          className="rounded-2xl border border-violet-400/25 bg-white/[0.02] p-3 space-y-2.5"
                         >
                           <div className="flex items-center justify-between gap-2 text-xs">
                             <div className="flex items-center gap-1.5 min-w-0">
@@ -543,17 +537,48 @@ export default function NewClaimPage() {
                               )}
                               <button
                                 type="button"
-                                onClick={() =>
-                                  updateEntry(en.key, {
-                                    attachments: en.attachments.filter((_, i) => i !== fIdx),
-                                  })
-                                }
+                                onClick={() => removeAttachment(en.key, fIdx)}
                                 className="text-rose-400 hover:text-rose-300 p-0.5"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
                             </div>
                           </div>
+
+                          {/* LIVE ATTACHED IMAGE PREVIEW */}
+                          {att.previewUrl ? (
+                            <div className="relative group rounded-xl overflow-hidden border border-violet-500/25 bg-black/40">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={att.previewUrl}
+                                alt={att.file.name}
+                                onClick={() =>
+                                  setLightboxImage({
+                                    url: att.previewUrl!,
+                                    name: att.file.name,
+                                  })
+                                }
+                                className="w-full h-40 object-contain cursor-zoom-in transition group-hover:opacity-90"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setLightboxImage({
+                                    url: att.previewUrl!,
+                                    name: att.file.name,
+                                  })
+                                }
+                                className="absolute bottom-2 right-2 rounded-lg bg-black/70 border border-white/20 px-2 py-1 text-[11px] text-white inline-flex items-center gap-1"
+                              >
+                                <ZoomIn className="h-3 w-3" /> Preview
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-[11px] text-slate-400 flex items-center gap-2">
+                              <FileText className="h-4 w-4 text-violet-400" />
+                              PDF Document attached ({(att.file.size / 1024).toFixed(0)} KB)
+                            </div>
+                          )}
 
                           {att.duplicateWarning && (
                             <p className="text-[11px] text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-lg px-2 py-1">
@@ -618,7 +643,7 @@ export default function NewClaimPage() {
                   )}
                 </div>
 
-                {/* Right: Travel & Allowance Fields */}
+                {/* Right: Travel & Allowance Details (Location fields removed as requested!) */}
                 <div className="xl:col-span-7 space-y-3.5">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
@@ -628,11 +653,15 @@ export default function NewClaimPage() {
                         onChange={(e) => updateEntry(en.key, { cycleId: e.target.value })}
                         required
                       >
-                        {cycles.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name}
-                          </option>
-                        ))}
+                        {cycles.length === 0 ? (
+                          <option value="">No Open Claim Cycle Currently Active</option>
+                        ) : (
+                          cycles.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}
+                            </option>
+                          ))
+                        )}
                       </Select>
                     </div>
                     <div>
@@ -661,25 +690,7 @@ export default function NewClaimPage() {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs text-slate-400 mb-1">From Location *</label>
-                      <Input
-                        placeholder="e.g., Bengaluru Office"
-                        value={en.fromLocation}
-                        onChange={(e) => updateEntry(en.key, { fromLocation: e.target.value })}
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs text-slate-400 mb-1">To Location *</label>
-                      <Input
-                        placeholder="e.g., Client Site"
-                        value={en.toLocation}
-                        onChange={(e) => updateEntry(en.key, { toLocation: e.target.value })}
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs text-slate-400 mb-1">Category *</label>
+                      <label className="block text-xs text-slate-400 mb-1">Claim Category *</label>
                       <Select
                         value={en.claimCategory}
                         onChange={(e) => updateEntry(en.key, { claimCategory: e.target.value })}
@@ -711,11 +722,11 @@ export default function NewClaimPage() {
                       Business Travel Purpose *
                     </label>
                     <Textarea
-                      placeholder="Purpose of travel..."
+                      placeholder="Describe client visit, site inspection, audit, or field activity..."
                       value={en.purpose}
                       onChange={(e) => updateEntry(en.key, { purpose: e.target.value })}
                       required
-                      className="min-h-[60px]"
+                      className="min-h-[68px]"
                     />
                   </div>
 
@@ -793,7 +804,6 @@ export default function NewClaimPage() {
           );
         })}
 
-        {/* Grand Total & Submit Bar */}
         <Card className="border-violet-400/35 bg-violet-500/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <p className="text-xs text-slate-400">
@@ -815,6 +825,40 @@ export default function NewClaimPage() {
           </div>
         </Card>
       </form>
+
+      {/* Full-size Image Preview Lightbox */}
+      {lightboxImage && (
+        <div
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4"
+          onClick={() => setLightboxImage(null)}
+        >
+          <div
+            className="cosmic-card rounded-3xl p-4 max-w-4xl w-full max-h-[90vh] flex flex-col gap-3 border border-violet-400/40"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-semibold text-white truncate">
+                {lightboxImage.name}
+              </span>
+              <button
+                type="button"
+                onClick={() => setLightboxImage(null)}
+                className="rounded-xl p-1.5 text-slate-400 hover:text-white hover:bg-white/10"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-auto flex items-center justify-center bg-black/50 rounded-2xl p-2">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={lightboxImage.url}
+                alt={lightboxImage.name}
+                className="max-h-[75vh] w-auto object-contain"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </AppShell>
   );
 }

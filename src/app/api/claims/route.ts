@@ -8,6 +8,8 @@ import { validateAndSaveUpload } from "@/lib/file-utils";
 import { runLocalOcr } from "@/lib/ocr";
 import { evaluateClaimFlags } from "@/lib/flags";
 import { logAudit } from "@/lib/audit";
+import { createNotification } from "@/lib/notifications";
+import { syncCycleStatuses } from "@/lib/cycles";
 
 const claimInclude = {
   employee: {
@@ -129,8 +131,8 @@ export async function GET(req: NextRequest) {
 const entrySchema = z.object({
   cycleId: z.string().min(1, "Claim cycle is required"),
   travelDate: z.string().min(1, "Claim / Bill date is required"),
-  fromLocation: z.string().min(2, "Origin location is required"),
-  toLocation: z.string().min(2, "Destination location is required"),
+  fromLocation: z.string().optional().default(""),
+  toLocation: z.string().optional().default(""),
   purpose: z.string().min(3, "Travel purpose is required"),
   claimCategory: z.string().default("Travel & Fuel"),
   travelMode: z.string().min(1, "Travel mode is required"),
@@ -196,6 +198,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    await syncCycleStatuses();
     const contentType = req.headers.get("content-type") || "";
     const entriesToProcess: {
       data: z.infer<typeof entrySchema>;
@@ -466,6 +469,26 @@ export async function POST(req: NextRequest) {
         include: claimInclude,
       });
       if (fullClaim) createdClaims.push(fullClaim);
+
+      // Notify assigned Verifier (L1) & Employee confirmation
+      if (employee.verifierId) {
+        await createNotification({
+          userId: employee.verifierId,
+          title: `New Claim Submitted (${claim.claimRef})`,
+          body: `${employee.name} submitted a TADA claim of ₹${claim.totalAmount.toFixed(2)} for Level 1 review.`,
+          type: "CLAIM_STATUS",
+          entityId: claim.id,
+          link: "/verifier",
+        });
+      }
+      await createNotification({
+        userId: auth.user.id,
+        title: `Claim ${claim.claimRef} Submitted`,
+        body: `Your TADA claim (₹${claim.totalAmount.toFixed(2)}) has been routed to your Level 1 Verifier.`,
+        type: "CLAIM_STATUS",
+        entityId: claim.id,
+        link: "/employee/history",
+      });
     }
 
     return NextResponse.json(

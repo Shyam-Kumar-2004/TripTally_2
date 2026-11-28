@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { getClientIp, requireApiAuth } from "@/lib/auth";
 import { ROLES } from "@/lib/constants";
 import { logAudit } from "@/lib/audit";
+import { notifyRoleUsers } from "@/lib/notifications";
 
 /**
  * Freeze an HR consolidated batch for Finance handover.
@@ -93,6 +94,14 @@ export async function POST(
       manualVerifiedTotal: manualVerifiedTotal ?? computedTotal,
     },
     ipAddress: getClientIp(req),
+  });
+
+  await notifyRoleUsers(ROLES.FINANCE, {
+    title: `Batch ${batch.batchRef} Frozen for Invoicing`,
+    body: `${batch.clientDivision} batch totaling ₹${computedTotal.toFixed(2)} is ready for Finance invoice creation.`,
+    type: "BATCH",
+    entityId: batch.id,
+    link: "/finance/invoices",
   });
 
   return NextResponse.json({ batch: updatedBatch });

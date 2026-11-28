@@ -20,6 +20,7 @@ export function StatusBadge({ status }: { status: string }) {
     CLIENT_RETURNED: "bg-amber-500/20 text-amber-300 border-amber-400/40",
     HR_RETURNED: "bg-amber-500/20 text-amber-300 border-amber-400/40",
     OPEN: "bg-emerald-500/20 text-emerald-300 border-emerald-400/40",
+    SCHEDULED: "bg-sky-500/20 text-sky-300 border-sky-400/35",
     CLOSED: "bg-slate-500/20 text-slate-300 border-slate-500/30",
     FROZEN: "bg-violet-500/25 text-violet-200 border-violet-400/45",
     PENDING: "bg-amber-500/20 text-amber-300 border-amber-400/40",
