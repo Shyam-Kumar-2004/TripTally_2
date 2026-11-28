@@ -2,50 +2,85 @@ import ExcelJS from "exceljs";
 import { prisma } from "./prisma";
 import { safeJsonParse } from "./utils";
 
+interface ExportScope {
+  batchId?: string;
+  employeeId?: string;
+  cycleId?: string;
+  clientDivision?: string;
+}
+
 /**
- * Generates an HR / Finance consolidated Excel workbook (.xlsx) with all 21 required columns
- * and formula-based SUM totals at the bottom.
+ * Generates an Excel workbook (.xlsx) with all 21 required columns and formula-based SUM totals.
+ * Supports:
+ * - Specific Claim Batch (batchId)
+ * - Bulk Export across all/filtered claims (cycleId, clientDivision)
+ * - Individual Employee Export (employeeId, optional cycleId)
  */
-export async function generateBatchExcelBuffer(batchId: string): Promise<{
+export async function generateClaimsExcelBuffer(scope: ExportScope): Promise<{
   buffer: Buffer;
   filename: string;
   computedTotal: number;
+  claimCount: number;
 }> {
-  const batch = await prisma.claimBatch.findUnique({
-    where: { id: batchId },
+  let bannerTitle = "TripTally — Bulk TADA Claims Export";
+  let bannerMeta = `Generated: ${new Date().toISOString().slice(0, 10)}`;
+  let filename = `TripTally-Bulk-TADA-${new Date().toISOString().slice(0, 10)}.xlsx`;
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const where: Record<string, any> = {};
+
+  if (scope.batchId) {
+    const batch = await prisma.claimBatch.findUnique({
+      where: { id: scope.batchId },
+      include: { cycle: true },
+    });
+    if (!batch) throw new Error("Claim batch not found");
+    where.batchId = batch.id;
+    bannerTitle = `TripTally — Consolidated TADA Claim Batch (${batch.batchRef})`;
+    bannerMeta = `Client / Division: ${batch.clientDivision}  |  Cycle: ${batch.cycle.name}  |  Status: ${batch.status}  |  Generated: ${new Date().toISOString().slice(0, 10)}`;
+    filename = `${batch.batchRef}-TADA-Export.xlsx`;
+  } else {
+    if (scope.employeeId) {
+      where.employeeId = scope.employeeId;
+      const emp = await prisma.employee.findUnique({ where: { id: scope.employeeId } });
+      if (emp) {
+        bannerTitle = `TripTally — Individual Employee TADA Report (${emp.employeeId} - ${emp.name})`;
+        bannerMeta = `Client / Division: ${emp.clientDivision}  |  Mobile: ${emp.mobile}  |  Generated: ${new Date().toISOString().slice(0, 10)}`;
+        filename = `${emp.employeeId}-${emp.name.replace(/\s+/g, "_")}-TADA-Export.xlsx`;
+      }
+    }
+    if (scope.cycleId && scope.cycleId !== "ALL") where.cycleId = scope.cycleId;
+    if (scope.clientDivision && scope.clientDivision !== "ALL") {
+      where.employee = { clientDivision: scope.clientDivision };
+    }
+  }
+
+  const claims = await prisma.tadaClaim.findMany({
+    where,
+    orderBy: [{ employeeId: "asc" }, { travelDate: "asc" }],
     include: {
+      employee: true,
       cycle: true,
-      invoice: true,
-      claims: {
-        orderBy: [{ employeeId: "asc" }, { travelDate: "asc" }],
-        include: {
-          employee: true,
-          attachments: { include: { ocrRecord: true } },
-          approvalActions: {
-            include: { user: { select: { name: true } } },
-            orderBy: { createdAt: "desc" },
-          },
-        },
+      batch: { include: { invoice: true } },
+      attachments: { include: { ocrRecord: true } },
+      approvalActions: {
+        include: { user: { select: { name: true } } },
+        orderBy: { createdAt: "desc" },
       },
     },
   });
-
-  if (!batch) {
-    throw new Error("Claim batch not found");
-  }
 
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "TripTally TADA System";
   workbook.created = new Date();
 
-  const sheet = workbook.addWorksheet("TADA Batch Summary", {
+  const sheet = workbook.addWorksheet("TADA Claims Summary", {
     views: [{ state: "frozen", ySplit: 4 }],
   });
 
-  // Title banner
   sheet.mergeCells("A1:U1");
   const titleCell = sheet.getCell("A1");
-  titleCell.value = `TripTally — Consolidated TADA Claim Batch (${batch.batchRef})`;
+  titleCell.value = bannerTitle;
   titleCell.font = { name: "Calibri", size: 15, bold: true, color: { argb: "FFFFFFFF" } };
   titleCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1E1B4B" } };
   titleCell.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
@@ -53,12 +88,11 @@ export async function generateBatchExcelBuffer(batchId: string): Promise<{
 
   sheet.mergeCells("A2:U2");
   const subCell = sheet.getCell("A2");
-  subCell.value = `Client / Division: ${batch.clientDivision}  |  Cycle: ${batch.cycle.name}  |  Status: ${batch.status}  |  Generated: ${new Date().toISOString().slice(0, 10)}`;
+  subCell.value = bannerMeta;
   subCell.font = { name: "Calibri", size: 10, italic: true, color: { argb: "FFE2E8F0" } };
   subCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF312E81" } };
   sheet.getRow(2).height = 20;
 
-  // All 21 Required Columns
   const headers = [
     "Batch Ref",
     "Claim Ref",
@@ -78,9 +112,9 @@ export async function generateBatchExcelBuffer(batchId: string): Promise<{
     "Confirmed Amount",
     "Daily Allowance",
     "Total Claim (₹)",
-    "Verifier Result",
-    "Client Authoriser Result",
-    "HR Final Status / Invoice Ref",
+    "Verifier (L1)",
+    "HR TADA (L2)",
+    "Client Auth (L3) / Invoice",
   ];
 
   const headerRow = sheet.getRow(4);
@@ -92,7 +126,7 @@ export async function generateBatchExcelBuffer(batchId: string): Promise<{
 
   let computedTotal = 0;
 
-  batch.claims.forEach((claim, idx) => {
+  claims.forEach((claim, idx) => {
     const primaryOcr = claim.attachments.find((a) => a.ocrRecord)?.ocrRecord;
     const confirmedObj = safeJsonParse<Record<string, unknown>>(
       primaryOcr?.confirmedValuesJson,
@@ -102,12 +136,13 @@ export async function generateBatchExcelBuffer(batchId: string): Promise<{
     const confirmedAmount = Number(confirmedObj.total ?? claim.travelAmount);
 
     const verifierAction = claim.approvalActions.find((a) => a.level === "VERIFIER");
+    const hrAction = claim.approvalActions.find((a) => a.level === "HR_COORDINATOR");
     const clientAction = claim.approvalActions.find((a) => a.level === "CLIENT_AUTHORISER");
 
     const rowNum = 5 + idx;
     const row = sheet.getRow(rowNum);
     row.values = [
-      batch.batchRef,
+      claim.batch?.batchRef ?? "Unbatched",
       claim.claimRef,
       claim.employee.employeeId,
       claim.employee.name,
@@ -126,8 +161,10 @@ export async function generateBatchExcelBuffer(batchId: string): Promise<{
       claim.dailyAllowance,
       { formula: `N${rowNum}+Q${rowNum}`, result: claim.totalAmount },
       verifierAction ? `${verifierAction.action} (${verifierAction.user.name})` : "Pending",
-      clientAction ? `${clientAction.action} (${clientAction.user.name})` : "Pending",
-      `${claim.status}${batch.invoice ? ` / ${batch.invoice.invoiceNumber}` : ""}`,
+      hrAction ? `${hrAction.action} (${hrAction.user.name})` : "Pending",
+      `${clientAction ? `${clientAction.action} (${clientAction.user.name})` : "Pending"}${
+        claim.batch?.invoice ? ` / ${claim.batch.invoice.invoiceNumber}` : ""
+      }`,
     ];
 
     computedTotal += claim.totalAmount;
@@ -140,14 +177,13 @@ export async function generateBatchExcelBuffer(batchId: string): Promise<{
     });
   });
 
-  // Formula-based totals row
-  const lastDataRow = 4 + batch.claims.length;
+  const lastDataRow = 4 + claims.length;
   const totalRowNum = lastDataRow + 1;
   const totalRow = sheet.getRow(totalRowNum);
   totalRow.getCell(1).value = "TOTAL";
-  totalRow.getCell(4).value = `${batch.claims.length} Claims`;
+  totalRow.getCell(4).value = `${claims.length} Claims`;
 
-  if (batch.claims.length > 0) {
+  if (claims.length > 0) {
     totalRow.getCell(12).value = { formula: `SUM(L5:L${lastDataRow})` };
     totalRow.getCell(13).value = { formula: `SUM(M5:M${lastDataRow})` };
     totalRow.getCell(14).value = { formula: `SUM(N5:N${lastDataRow})` };
@@ -169,13 +205,19 @@ export async function generateBatchExcelBuffer(batchId: string): Promise<{
   });
 
   sheet.columns.forEach((col, i) => {
-    col.width = i === 7 ? 28 : i === 20 ? 26 : 16;
+    col.width = i === 7 ? 28 : i === 20 ? 28 : 16;
   });
 
   const arrayBuffer = await workbook.xlsx.writeBuffer();
   return {
     buffer: Buffer.from(arrayBuffer),
-    filename: `${batch.batchRef}-TADA-Export.xlsx`,
+    filename,
     computedTotal: Number(computedTotal.toFixed(2)),
+    claimCount: claims.length,
   };
+}
+
+// Backwards-compatible helper for batch-specific exports & tests
+export async function generateBatchExcelBuffer(batchId: string) {
+  return generateClaimsExcelBuffer({ batchId });
 }

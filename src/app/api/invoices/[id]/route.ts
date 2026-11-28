@@ -12,7 +12,7 @@ export async function GET(
   const auth = await requireApiAuth(req, [
     ROLES.FINANCE,
     ROLES.HR_TADA_COORDINATOR,
-    ROLES.ADMIN,
+    ROLES.CLIENT_AUTHORISER,
   ]);
   if (auth.error || !auth.user) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
@@ -46,7 +46,11 @@ export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const auth = await requireApiAuth(req, [ROLES.HR_TADA_COORDINATOR, ROLES.FINANCE]);
+  const auth = await requireApiAuth(req, [
+    ROLES.HR_TADA_COORDINATOR,
+    ROLES.CLIENT_AUTHORISER,
+    ROLES.FINANCE,
+  ]);
   if (auth.error || !auth.user) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }

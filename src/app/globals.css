@@ -3,49 +3,79 @@
 @tailwind utilities;
 
 @layer base {
-  html {
+  html.dark {
     color-scheme: dark;
     background-color: #050611;
     color: #f1f5f9;
   }
 
-  body {
-    background-color: #050611;
-    color: #f1f5f9;
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-    overflow-x: hidden;
+  html.light {
+    color-scheme: light;
+    background-color: #f4f6fc;
+    color: #0f172a;
   }
 
-  /* Custom cosmic scrollbar */
+  body {
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    overflow-x: hidden;
+    transition: background-color 0.2s ease, color 0.2s ease;
+  }
+
+  html.dark body {
+    background-color: #050611;
+    color: #f1f5f9;
+  }
+
+  html.light body {
+    background-color: #f4f6fc;
+    color: #0f172a;
+  }
+
   ::-webkit-scrollbar {
     width: 7px;
     height: 7px;
   }
-  ::-webkit-scrollbar-track {
+  html.dark ::-webkit-scrollbar-track {
     background: #070815;
   }
+  html.light ::-webkit-scrollbar-track {
+    background: #e2e8f0;
+  }
   ::-webkit-scrollbar-thumb {
-    background: rgba(139, 92, 246, 0.35);
+    background: rgba(124, 58, 237, 0.4);
     border-radius: 9999px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: rgba(139, 92, 246, 0.6);
+    background: rgba(124, 58, 237, 0.7);
   }
 }
 
 @layer utilities {
+  .tt-brand-white {
+    color: #ffffff;
+  }
+  html.light .tt-brand-white {
+    color: #0f172a;
+  }
+
   .cosmic-card {
     background: linear-gradient(180deg, rgba(18, 21, 46, 0.86) 0%, rgba(10, 12, 28, 0.94) 100%);
     border: 1px solid rgba(139, 92, 246, 0.18);
     box-shadow: 0 12px 36px -12px rgba(0, 0, 0, 0.7), inset 0 1px 0 0 rgba(255, 255, 255, 0.05);
     backdrop-filter: blur(14px);
   }
+  html.light .cosmic-card {
+    background: rgba(255, 255, 255, 0.95);
+    border: 1px solid rgba(124, 58, 237, 0.16);
+    box-shadow: 0 8px 28px -12px rgba(30, 27, 75, 0.12), 0 1px 3px rgba(15, 23, 42, 0.05);
+    backdrop-filter: blur(12px);
+  }
 
   .cosmic-card-hover {
     transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
   }
   .cosmic-card-hover:hover {
-    border-color: rgba(139, 92, 246, 0.42);
+    border-color: rgba(139, 92, 246, 0.45);
     box-shadow: 0 14px 40px -10px rgba(124, 58, 237, 0.25), inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
   }
 
@@ -55,19 +85,24 @@
     transition: all 0.2s ease;
   }
   .cosmic-btn:hover {
-    filter: brightness(1.1);
+    filter: brightness(1.08);
     box-shadow: 0 0 28px -2px rgba(139, 92, 246, 0.8);
   }
 
   .cosmic-input {
     background: rgba(7, 9, 22, 0.85);
-    border: 1px solid rgba(139, 92, 246, 0.22);
+    border: 1px solid rgba(139, 92, 246, 0.24);
     color: #f8fafc;
     transition: border-color 0.18s ease, box-shadow 0.18s ease;
   }
+  html.light .cosmic-input {
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    color: #0f172a;
+  }
   .cosmic-input:focus {
     outline: none;
-    border-color: rgba(139, 92, 246, 0.75);
+    border-color: rgba(124, 58, 237, 0.8);
     box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.2);
   }
 
@@ -76,8 +111,95 @@
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
   }
+  html.light .text-gradient-brand {
+    background: linear-gradient(95deg, #6d28d9 0%, #2563eb 55%, #0891b2 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
 
   .cosmic-orb-top {
     background: radial-gradient(ellipse 65% 40% at 50% 0%, rgba(124, 58, 237, 0.28), rgba(37, 99, 235, 0.08) 55%, transparent 80%);
   }
+  html.light .cosmic-orb-top {
+    background: radial-gradient(ellipse 65% 40% at 50% 0%, rgba(124, 58, 237, 0.1), rgba(37, 99, 235, 0.04) 55%, transparent 80%);
+  }
+}
+
+/* Comprehensive Light Mode Readability Overrides for Tailwind utility classes */
+html.light .bg-\[\#050611\] {
+  background-color: #f4f6fc !important;
+}
+html.light .bg-\[\#070917\]\/85,
+html.light .bg-\[\#080a18\]\/95,
+html.light .bg-\[\#0a0d20\],
+html.light .bg-\[\#0a0d22\],
+html.light .bg-\[\#090c1e\],
+html.light .bg-\[\#0d1127\],
+html.light .bg-\[\#0e122b\],
+html.light .bg-\[\#070916\] {
+  background-color: #ffffff !important;
+}
+html.light .text-white {
+  color: #0f172a !important;
+}
+html.light .cosmic-btn,
+html.light .cosmic-btn *,
+html.light .bg-emerald-600\/90,
+html.light .bg-rose-600\/90,
+html.light .bg-amber-600\/90,
+html.light .from-violet-600\/85 {
+  color: #ffffff !important;
+}
+html.light .text-slate-100,
+html.light .text-slate-200 {
+  color: #1e293b !important;
+}
+html.light .text-slate-300 {
+  color: #334155 !important;
+}
+html.light .text-slate-400 {
+  color: #64748b !important;
+}
+html.light .text-cyan-300,
+html.light .text-cyan-200 {
+  color: #0369a1 !important;
+}
+html.light .text-violet-200,
+html.light .text-violet-300 {
+  color: #6d28d9 !important;
+}
+html.light .text-emerald-200,
+html.light .text-emerald-300 {
+  color: #047857 !important;
+}
+html.light .text-amber-200,
+html.light .text-amber-300 {
+  color: #b45309 !important;
+}
+html.light .text-rose-200,
+html.light .text-rose-300 {
+  color: #be123c !important;
+}
+html.light .text-sky-200,
+html.light .text-sky-300 {
+  color: #0369a1 !important;
+}
+html.light .border-white\/10,
+html.light .border-white\/5,
+html.light .divide-white\/5 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #e2e8f0 !important;
+}
+html.light .bg-white\/5,
+html.light .bg-white\/\[0\.03\],
+html.light .bg-white\/\[0\.02\] {
+  background-color: #f8fafc !important;
+}
+html.light .hover\:bg-white\/\[0\.03\]:hover,
+html.light .hover\:bg-white\/5:hover,
+html.light .hover\:bg-white\/10:hover {
+  background-color: #eef2ff !important;
+}
+html.light .bg-black\/30,
+html.light .bg-black\/40 {
+  background-color: #f1f5f9 !important;
 }

@@ -2,8 +2,10 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Button, Input } from "@/components/ui/primitives";
-import { KeyRound, ShieldAlert, CheckCircle2 } from "lucide-react";
+import { Button, PasswordInput } from "@/components/ui/primitives";
+import { ThemeToggle } from "@/components/shared/ThemeProvider";
+import { TripTallyLogo } from "@/components/shared/TripTallyLogo";
+import { ShieldAlert, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 
 export default function ResetPasswordPage() {
@@ -44,20 +46,16 @@ export default function ResetPasswordPage() {
   return (
     <div className="min-h-screen bg-[#050611] flex items-center justify-center p-4 relative overflow-hidden">
       <div className="pointer-events-none fixed inset-0">
-        <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-[720px] h-[380px] rounded-full bg-violet-600/25 blur-[130px]" />
+        <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-[720px] h-[380px] rounded-full bg-violet-600/20 blur-[130px]" />
+      </div>
+
+      <div className="fixed top-4 right-4 z-20">
+        <ThemeToggle />
       </div>
 
       <div className="relative z-10 w-full max-w-md cosmic-card rounded-3xl p-7 sm:p-9 border border-violet-400/30 space-y-6">
-        <div className="flex items-center gap-3">
-          <div className="h-12 w-12 rounded-2xl bg-violet-500/20 border border-violet-400/35 flex items-center justify-center text-cyan-300 shadow-glow-sm">
-            <KeyRound className="h-6 w-6" />
-          </div>
-          <div>
-            <h1 className="text-xl font-bold text-white">Update Your Password</h1>
-            <p className="text-xs text-slate-400">
-              First-login security policy requires setting a personal password.
-            </p>
-          </div>
+        <div className="flex items-center justify-between gap-3">
+          <TripTallyLogo size={38} subtitle="Security Password Update" />
         </div>
 
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200 flex items-start gap-2">
@@ -79,8 +77,7 @@ export default function ResetPasswordPage() {
             <label className="block text-xs font-medium text-slate-300 mb-1">
               Current Password
             </label>
-            <Input
-              type="password"
+            <PasswordInput
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
               placeholder="TripTally@123"
@@ -91,8 +88,7 @@ export default function ResetPasswordPage() {
             <label className="block text-xs font-medium text-slate-300 mb-1">
               New Password
             </label>
-            <Input
-              type="password"
+            <PasswordInput
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               placeholder="Min 8 chars, 1 uppercase, 1 digit"
@@ -103,8 +99,7 @@ export default function ResetPasswordPage() {
             <label className="block text-xs font-medium text-slate-300 mb-1">
               Confirm New Password
             </label>
-            <Input
-              type="password"
+            <PasswordInput
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               placeholder="Re-enter new password"

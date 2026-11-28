@@ -1,35 +1,67 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireApiAuth } from "@/lib/auth";
 import { ROLES } from "@/lib/constants";
-import { generateConsolidatedPdfBuffer } from "@/lib/pdf";
+import { generateScopedPdfBuffer } from "@/lib/pdf";
 import { logAudit } from "@/lib/audit";
 
+/**
+ * Generates SEPARATE PDF documents for HR TADA Coordinator & Client Authoriser:
+ * - ?type=details      -> Claim Details PDF (no attachments)
+ * - ?type=attachments  -> Supporting Attachments PDF (separate doc with all bills)
+ * - ?type=combined     -> Legacy combined pack
+ *
+ * Scope supports:
+ * - ?batchId=... (Batch bulk export)
+ * - ?employeeId=...&cycleId=... (Individual employee export)
+ * - ?mode=bulk&cycleId=...&clientDivision=... (Bulk export across all/filtered claims)
+ */
 export async function GET(req: NextRequest) {
   const auth = await requireApiAuth(req, [
     ROLES.HR_TADA_COORDINATOR,
-    ROLES.FINANCE,
     ROLES.CLIENT_AUTHORISER,
-    ROLES.ADMIN,
+    ROLES.FINANCE,
   ]);
   if (auth.error || !auth.user) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
 
-  const batchId = req.nextUrl.searchParams.get("batchId");
-  if (!batchId) {
-    return NextResponse.json({ error: "batchId query parameter is required" }, { status: 400 });
+  const sp = req.nextUrl.searchParams;
+  const batchId = sp.get("batchId") || undefined;
+  const employeeId = sp.get("employeeId") || undefined;
+  const cycleId = sp.get("cycleId") || undefined;
+  const clientDivision = sp.get("clientDivision") || undefined;
+  const mode = sp.get("mode") || undefined;
+  const rawType = sp.get("type") || "details";
+  const docType: "details" | "attachments" | "combined" =
+    rawType === "attachments"
+      ? "attachments"
+      : rawType === "combined"
+      ? "combined"
+      : "details";
+
+  if (!batchId && !employeeId && mode !== "bulk") {
+    return NextResponse.json(
+      { error: "Provide batchId, employeeId, or mode=bulk" },
+      { status: 400 }
+    );
   }
 
   try {
-    const { buffer, filename } = await generateConsolidatedPdfBuffer(batchId);
-    const download = req.nextUrl.searchParams.get("download") === "1";
+    const { buffer, filename } = await generateScopedPdfBuffer({
+      batchId,
+      employeeId,
+      cycleId,
+      clientDivision,
+      docType,
+    });
+    const download = sp.get("download") === "1";
 
     await logAudit({
       userId: auth.user.id,
-      action: "PDF_PACK_GENERATED",
-      entityType: "ClaimBatch",
-      entityId: batchId,
-      newValue: { filename },
+      action: docType === "attachments" ? "PDF_ATTACHMENTS_EXPORTED" : "PDF_DETAILS_EXPORTED",
+      entityType: batchId ? "ClaimBatch" : employeeId ? "Employee" : "BulkExport",
+      entityId: batchId || employeeId || "bulk",
+      newValue: { filename, docType, cycleId, clientDivision },
     });
 
     return new NextResponse(new Uint8Array(buffer), {
@@ -41,6 +73,6 @@ export async function GET(req: NextRequest) {
     });
   } catch (err) {
     console.error("PDF generation error:", err);
-    return NextResponse.json({ error: "Failed to generate consolidated PDF pack" }, { status: 500 });
+    return NextResponse.json({ error: "Failed to generate PDF document" }, { status: 500 });
   }
 }

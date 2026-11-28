@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { TripTallyLogo } from "@/components/shared/TripTallyLogo";
+import { ThemeToggle } from "@/components/shared/ThemeProvider";
 import {
   ArrowRight,
   Zap,
@@ -26,20 +28,13 @@ export default function HomePage() {
       {/* Navbar */}
       <header className="relative z-10 border-b border-violet-500/15 bg-[#050611]/75 backdrop-blur-xl sticky top-0">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-xl overflow-hidden border border-violet-400/40 shadow-glow-sm">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/logo.jpg" alt="TripTally Logo" className="h-full w-full object-cover" />
-            </div>
-            <div>
-              <span className="font-bold text-lg tracking-tight text-white">Trip</span>
-              <span className="font-bold text-lg tracking-tight text-gradient-brand">Tally</span>
-            </div>
+          <Link href="/">
+            <TripTallyLogo size={38} />
           </Link>
 
           <nav className="hidden md:flex items-center gap-7 text-sm text-slate-300">
             <a href="#workflow" className="hover:text-white transition">
-              9-Step Pipeline
+              Workflow
             </a>
             <a href="#capabilities" className="hover:text-white transition">
               Capabilities
@@ -49,7 +44,8 @@ export default function HomePage() {
             </a>
           </nav>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
+            <ThemeToggle />
             <Link
               href="/login"
               className="rounded-full border border-violet-400/30 bg-white/5 hover:bg-white/10 px-4 py-2 text-sm font-medium text-white transition"
@@ -245,8 +241,8 @@ export default function HomePage() {
 
             <div className="space-y-2.5">
               {[
-                "04 · Level 2 Client Authoriser Approval",
-                "05–06 · HR Consolidation, PDF & Excel Pack",
+                "04 · Level 2 HR TADA Coordinator Review",
+                "05–06 · Level 3 Client Authoriser & Separate PDF/Excel Packs",
                 "07–09 · Finance Invoicing & Payment Closure",
               ].map((s) => (
                 <div

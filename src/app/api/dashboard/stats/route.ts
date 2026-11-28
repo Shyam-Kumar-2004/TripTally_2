@@ -32,10 +32,14 @@ export async function GET(req: NextRequest) {
       orderBy: { createdAt: "desc" },
       take: 8,
     }),
-    user.role === ROLES.HR_TADA_COORDINATOR || user.role === ROLES.FINANCE || user.role === ROLES.ADMIN
+    user.role === ROLES.HR_TADA_COORDINATOR ||
+    user.role === ROLES.CLIENT_AUTHORISER ||
+    user.role === ROLES.FINANCE
       ? prisma.claimBatch.findMany({ orderBy: { createdAt: "desc" }, take: 20 })
       : Promise.resolve([]),
-    user.role === ROLES.HR_TADA_COORDINATOR || user.role === ROLES.FINANCE || user.role === ROLES.ADMIN
+    user.role === ROLES.HR_TADA_COORDINATOR ||
+    user.role === ROLES.CLIENT_AUTHORISER ||
+    user.role === ROLES.FINANCE
       ? prisma.invoice.findMany({ include: { payments: true } })
       : Promise.resolve([]),
   ]);
@@ -78,6 +82,7 @@ export async function GET(req: NextRequest) {
       pendingAmount: Number(pendingAmount.toFixed(2)),
       submittedCount: claims.filter((c) => c.status === "SUBMITTED").length,
       verifierApprovedCount: claims.filter((c) => c.status === "VERIFIER_APPROVED").length,
+      hrApprovedCount: claims.filter((c) => c.status === "HR_APPROVED").length,
       clientApprovedCount: claims.filter((c) => c.status === "CLIENT_APPROVED").length,
       returnedCount,
       openFlagsCount,

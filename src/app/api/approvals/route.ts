@@ -6,22 +6,22 @@ import { validateAndSaveUpload } from "@/lib/file-utils";
 import { logAudit } from "@/lib/audit";
 
 /**
- * Enforces the strict 3-stage TADA approval sequence:
- *   SUBMITTED -> VERIFIER (L1) -> VERIFIER_APPROVED
- *   VERIFIER_APPROVED -> CLIENT_AUTHORISER (L2) -> CLIENT_APPROVED
- *   CLIENT_APPROVED -> HR_TADA_COORDINATOR (Post-Auth) -> HR_APPROVED
+ * Enforces the UPDATED 3-stage TADA approval sequence:
+ *   SUBMITTED -> VERIFIER (Level 1) -> VERIFIER_APPROVED
+ *   VERIFIER_APPROVED -> HR_TADA_COORDINATOR (Level 2) -> HR_APPROVED
+ *   HR_APPROVED -> CLIENT_AUTHORISER (Level 3) -> CLIENT_APPROVED
  *
  * Hard Controls:
  * - Blocks self-approval on backend and logs attempt.
  * - Blocks skipping any approval level.
- * - Blocks ADMIN, FINANCE, EMPLOYEE from taking approval actions.
+ * - Blocks App ADMIN, FINANCE, and EMPLOYEE from approving claims.
  * - Preserves reasonCode, originalNote, final remarks, helperUsed, and evidence attachment.
  */
 export async function POST(req: NextRequest) {
   const auth = await requireApiAuth(req, [
     ROLES.VERIFIER,
-    ROLES.CLIENT_AUTHORISER,
     ROLES.HR_TADA_COORDINATOR,
+    ROLES.CLIENT_AUTHORISER,
   ]);
   if (auth.error || !auth.user) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
@@ -100,8 +100,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // HARD RULE 2: Strict sequence enforcement + verifier assignment check
-    let level: "VERIFIER" | "CLIENT_AUTHORISER" | "HR_COORDINATOR";
+    // HARD RULE 2: Strict workflow order: Verifier (L1) -> HR TADA (L2) -> Client Authoriser (L3)
+    let level: "VERIFIER" | "HR_COORDINATOR" | "CLIENT_AUTHORISER";
     let nextStatus = claim.status;
 
     if (user.role === ROLES.VERIFIER) {
@@ -113,7 +113,7 @@ export async function POST(req: NextRequest) {
       }
       if (claim.status !== "SUBMITTED") {
         return NextResponse.json(
-          { error: `Verifier can only act on SUBMITTED claims (current status: ${claim.status}).` },
+          { error: `Verifier (Level 1) can only act on SUBMITTED claims (current: ${claim.status}).` },
           { status: 400 }
         );
       }
@@ -124,30 +124,12 @@ export async function POST(req: NextRequest) {
           : action === "REJECTED"
           ? "VERIFIER_REJECTED"
           : "VERIFIER_RETURNED";
-    } else if (user.role === ROLES.CLIENT_AUTHORISER) {
+    } else if (user.role === ROLES.HR_TADA_COORDINATOR) {
       if (claim.status !== "VERIFIER_APPROVED") {
         return NextResponse.json(
           {
             error:
-              "Level 1 Verifier approval is missing. Client Authoriser cannot skip approval stages.",
-          },
-          { status: 400 }
-        );
-      }
-      level = "CLIENT_AUTHORISER";
-      nextStatus =
-        action === "APPROVED"
-          ? "CLIENT_APPROVED"
-          : action === "REJECTED"
-          ? "CLIENT_REJECTED"
-          : "CLIENT_RETURNED";
-    } else {
-      // HR_TADA_COORDINATOR (Post-Authorisation ONLY)
-      if (claim.status !== "CLIENT_APPROVED") {
-        return NextResponse.json(
-          {
-            error:
-              "Client Authoriser (Level 2) approval is required before HR post-authorisation processing.",
+              "Level 1 Verifier approval is missing. HR TADA Coordinator (Level 2) cannot skip Verifier review.",
           },
           { status: 400 }
         );
@@ -159,6 +141,24 @@ export async function POST(req: NextRequest) {
           : action === "REJECTED"
           ? "HR_REJECTED"
           : "HR_RETURNED";
+    } else {
+      // CLIENT_AUTHORISER (Level 3 — acts AFTER HR TADA Coordinator)
+      if (claim.status !== "HR_APPROVED") {
+        return NextResponse.json(
+          {
+            error:
+              "Level 2 HR TADA Coordinator approval is required before Client Authoriser (Level 3) sign-off.",
+          },
+          { status: 400 }
+        );
+      }
+      level = "CLIENT_AUTHORISER";
+      nextStatus =
+        action === "APPROVED"
+          ? "CLIENT_APPROVED"
+          : action === "REJECTED"
+          ? "CLIENT_REJECTED"
+          : "CLIENT_RETURNED";
     }
 
     let evidenceAttachmentId: string | null = null;
@@ -209,6 +209,17 @@ export async function POST(req: NextRequest) {
         },
       }),
     ]);
+
+    // If rejected or returned, automatically post the remark to the in-app claim message thread!
+    if (action === "REJECTED" || action === "RETURNED") {
+      await prisma.claimMessage.create({
+        data: {
+          claimId: claim.id,
+          senderId: user.id,
+          message: `[${level} ${action}${reasonCode ? ` · ${reasonCode}` : ""}] ${finalRemarks}`,
+        },
+      });
+    }
 
     await logAudit({
       userId: user.id,

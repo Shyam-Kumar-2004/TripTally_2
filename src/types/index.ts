@@ -11,6 +11,8 @@ export interface AuthUserDTO {
     clientDivision: string;
     grade: string;
     verifier?: { id: string; name: string; mobile: string } | null;
+    hrCoordinator?: { id: string; name: string; mobile: string } | null;
+    clientAuthoriser?: { id: string; name: string; mobile: string } | null;
     vehicles: { id: string; vehicleNumber: string; type: string; active: boolean }[];
   } | null;
 }

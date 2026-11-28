@@ -9,8 +9,8 @@ import {
 } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { evaluateClaimFlags } from "@/lib/flags";
-import { generateBatchExcelBuffer } from "@/lib/excel";
-import { generateConsolidatedPdfBuffer } from "@/lib/pdf";
+import { generateBatchExcelBuffer, generateClaimsExcelBuffer } from "@/lib/excel";
+import { generateConsolidatedPdfBuffer, generateScopedPdfBuffer } from "@/lib/pdf";
 
 describe("TripTally Security & File Validation", () => {
   it("validates magic bytes and rejects spoofed or unsupported files", () => {
@@ -176,12 +176,53 @@ describe("TripTally Database, Smart Flags, PDF & Excel Generation", () => {
       const pdf = await generateConsolidatedPdfBuffer(tempBatch.id);
       expect(pdf.buffer.subarray(0, 4).toString()).toBe("%PDF"); // valid PDF
       expect(pdf.buffer.length).toBeGreaterThan(1000);
+
+      // Verify SEPARATE Claim Details PDF vs Attachments PDF + Individual Employee Export
+      const detailsPdf = await generateScopedPdfBuffer({
+        employeeId: clientApproved!.employeeId,
+        docType: "details",
+      });
+      const attachmentsPdf = await generateScopedPdfBuffer({
+        employeeId: clientApproved!.employeeId,
+        docType: "attachments",
+      });
+      const individualExcel = await generateClaimsExcelBuffer({
+        employeeId: clientApproved!.employeeId,
+      });
+
+      expect(detailsPdf.filename).toContain("Claim-Details.pdf");
+      expect(detailsPdf.buffer.subarray(0, 4).toString()).toBe("%PDF");
+      expect(attachmentsPdf.filename).toContain("Attachments-Pack.pdf");
+      expect(attachmentsPdf.buffer.subarray(0, 4).toString()).toBe("%PDF");
+      expect(individualExcel.buffer.subarray(0, 2).toString()).toBe("PK");
+      expect(individualExcel.claimCount).toBeGreaterThanOrEqual(1);
     } finally {
       await prisma.tadaClaim.update({
         where: { id: clientApproved!.id },
         data: { batchId: null },
       });
       await prisma.claimBatch.delete({ where: { id: tempBatch.id } });
+    }
+  });
+
+  it("supports in-app claim messages between submitter and verifier", async () => {
+    const claim = await prisma.tadaClaim.findFirst();
+    const verifier = await prisma.user.findUnique({ where: { mobile: "9000000003" } });
+    expect(claim).toBeTruthy();
+    expect(verifier).toBeTruthy();
+
+    const msg = await prisma.claimMessage.create({
+      data: {
+        claimId: claim!.id,
+        senderId: verifier!.id,
+        message: "Test verification clarification message",
+      },
+    });
+    try {
+      const fetched = await prisma.claimMessage.findUnique({ where: { id: msg.id } });
+      expect(fetched?.message).toBe("Test verification clarification message");
+    } finally {
+      await prisma.claimMessage.delete({ where: { id: msg.id } });
     }
   });
 });

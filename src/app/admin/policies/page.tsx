@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Button, Card, Input, Select } from "@/components/ui/primitives";
 import { formatCurrency } from "@/lib/utils";
-import { SlidersHorizontal } from "lucide-react";
+import { SlidersHorizontal, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 interface RuleRow {
@@ -27,6 +27,7 @@ export default function AdminPoliciesPage() {
   const [ratePerKm, setRatePerKm] = useState("3");
   const [da, setDa] = useState("300");
   const [maxLimit, setMaxLimit] = useState("5000");
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   async function load() {
     const res = await fetch("/api/admin/rules");
@@ -52,16 +53,37 @@ export default function AdminPoliciesPage() {
       }),
     });
     if (res.ok) {
-      toast.success("Allowance policy saved");
+      toast.success("Allowance policy created");
       load();
-    } else toast.error("Failed to save rule");
+    } else toast.error("Failed to create rule");
+  }
+
+  async function handleDelete(rule: RuleRow) {
+    if (!confirm(`Delete policy rule for ${rule.travelMode} (${rule.reimbursementMethod})?`)) {
+      return;
+    }
+    setDeletingId(rule.id);
+    try {
+      const res = await fetch(`/api/admin/rules?id=${encodeURIComponent(rule.id)}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        toast.success(`Deleted ${rule.travelMode} policy rule`);
+        load();
+      } else {
+        const d = await res.json().catch(() => ({}));
+        toast.error(d.error || "Failed to delete policy");
+      }
+    } finally {
+      setDeletingId(null);
+    }
   }
 
   return (
     <AppShell
       role="ADMIN"
       title="Allowance Policies & Limits"
-      subtitle="Define per-km vs actual-bill reimbursement rules, daily allowances, maximum claim caps, and distance tolerances."
+      subtitle="Create or delete per-km and actual-bill reimbursement rules, daily allowances, and maximum policy limits."
     >
       <div className="space-y-6">
         <Card>
@@ -79,9 +101,25 @@ export default function AdminPoliciesPage() {
               <option value="PER_KM">Per-KM Rate</option>
               <option value="ACTUAL_BILL">Actual Bill</option>
             </Select>
-            <Input type="number" step="0.5" placeholder="₹ / KM" value={ratePerKm} onChange={(e) => setRatePerKm(e.target.value)} />
-            <Input type="number" placeholder="Daily Allowance ₹" value={da} onChange={(e) => setDa(e.target.value)} />
-            <Input type="number" placeholder="Max Limit ₹" value={maxLimit} onChange={(e) => setMaxLimit(e.target.value)} />
+            <Input
+              type="number"
+              step="0.5"
+              placeholder="₹ / KM"
+              value={ratePerKm}
+              onChange={(e) => setRatePerKm(e.target.value)}
+            />
+            <Input
+              type="number"
+              placeholder="Daily Allowance ₹"
+              value={da}
+              onChange={(e) => setDa(e.target.value)}
+            />
+            <Input
+              type="number"
+              placeholder="Max Limit ₹"
+              value={maxLimit}
+              onChange={(e) => setMaxLimit(e.target.value)}
+            />
             <Button type="submit">Add Rule</Button>
           </form>
         </Card>
@@ -96,12 +134,13 @@ export default function AdminPoliciesPage() {
                   <th className="py-2 pr-4">Rate / KM</th>
                   <th className="py-2 pr-4">Daily Allowance</th>
                   <th className="py-2 pr-4">Max Limit</th>
-                  <th className="py-2">Distance Tolerance</th>
+                  <th className="py-2 pr-4">Tolerance</th>
+                  <th className="py-2 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5">
                 {rules.map((r) => (
-                  <tr key={r.id}>
+                  <tr key={r.id} className="hover:bg-white/[0.02]">
                     <td className="py-3 pr-4 font-semibold text-white">{r.travelMode}</td>
                     <td className="py-3 pr-4 font-mono text-xs text-cyan-300">
                       {r.reimbursementMethod}
@@ -115,7 +154,17 @@ export default function AdminPoliciesPage() {
                     <td className="py-3 pr-4 font-bold text-white">
                       {formatCurrency(r.maxLimit)}
                     </td>
-                    <td className="py-3 text-xs text-slate-300">±{r.distanceTolerancePct}%</td>
+                    <td className="py-3 pr-4 text-xs text-slate-300">±{r.distanceTolerancePct}%</td>
+                    <td className="py-3 text-right">
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        loading={deletingId === r.id}
+                        onClick={() => handleDelete(r)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> Delete
+                      </Button>
+                    </td>
                   </tr>
                 ))}
               </tbody>

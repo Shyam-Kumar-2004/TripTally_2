@@ -6,6 +6,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { Button, Card, KpiCard } from "@/components/ui/primitives";
 import { StatusBadge } from "@/components/claims/StatusBadge";
 import { ClaimDetailModal } from "@/components/claims/ClaimDetailDrawer";
+import { ClaimStatusModal } from "@/components/claims/ClaimStatusModal";
 import { TrendChart } from "@/components/shared/TrendChart";
 import { AuthUserDTO, ClaimListItem } from "@/types";
 import { formatCurrency, formatDate } from "@/lib/utils";
@@ -19,6 +20,8 @@ import {
   UserCheck,
   Car,
   ArrowRight,
+  Activity,
+  MessageSquare,
 } from "lucide-react";
 
 export default function EmployeeDashboardPage() {
@@ -34,6 +37,8 @@ export default function EmployeeDashboardPage() {
   const [trend, setTrend] = useState<{ date: string; amount: number; count: number }[]>([]);
   const [openCycleName, setOpenCycleName] = useState("—");
   const [selectedClaim, setSelectedClaim] = useState<ClaimListItem | null>(null);
+  const [modalTab, setModalTab] = useState<"details" | "messages">("details");
+  const [statusClaim, setStatusClaim] = useState<ClaimListItem | null>(null);
   const [loading, setLoading] = useState(true);
 
   async function load() {
@@ -258,8 +263,32 @@ export default function EmployeeDashboardPage() {
                       <td className="py-3 pr-4">
                         <StatusBadge status={c.status} />
                       </td>
-                      <td className="py-3 text-right">
-                        <Button size="sm" variant="secondary" onClick={() => setSelectedClaim(c)}>
+                      <td className="py-3 text-right whitespace-nowrap space-x-1.5">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => setStatusClaim(c)}
+                        >
+                          <Activity className="h-3.5 w-3.5 text-cyan-400" /> Status
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => {
+                            setModalTab("messages");
+                            setSelectedClaim(c);
+                          }}
+                        >
+                          <MessageSquare className="h-3.5 w-3.5" /> Chat
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => {
+                            setModalTab("details");
+                            setSelectedClaim(c);
+                          }}
+                        >
                           Inspect
                         </Button>
                       </td>
@@ -272,9 +301,23 @@ export default function EmployeeDashboardPage() {
         </Card>
       </div>
 
+      {statusClaim && (
+        <ClaimStatusModal
+          claim={statusClaim}
+          onClose={() => setStatusClaim(null)}
+          onOpenChat={() => {
+            const t = statusClaim;
+            setStatusClaim(null);
+            setModalTab("messages");
+            setSelectedClaim(t);
+          }}
+        />
+      )}
+
       {selectedClaim && (
         <ClaimDetailModal
           claim={selectedClaim}
+          initialTab={modalTab}
           onClose={() => setSelectedClaim(null)}
           onUpdated={load}
           canEditOcr

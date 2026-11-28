@@ -5,15 +5,26 @@ import { AppShell } from "@/components/layout/AppShell";
 import { Button, Card, Input } from "@/components/ui/primitives";
 import { StatusBadge } from "@/components/claims/StatusBadge";
 import { ClaimDetailModal } from "@/components/claims/ClaimDetailDrawer";
+import { ClaimStatusModal } from "@/components/claims/ClaimStatusModal";
 import { ClaimListItem } from "@/types";
 import { formatCurrency, formatDate } from "@/lib/utils";
-import { Search, RotateCcw, Eye, Upload, X } from "lucide-react";
+import {
+  Search,
+  RotateCcw,
+  Eye,
+  Upload,
+  X,
+  Activity,
+  MessageSquare,
+} from "lucide-react";
 import { toast } from "sonner";
 
 export default function EmployeeHistoryPage() {
   const [claims, setClaims] = useState<ClaimListItem[]>([]);
   const [search, setSearch] = useState("");
   const [selectedClaim, setSelectedClaim] = useState<ClaimListItem | null>(null);
+  const [modalInitialTab, setModalInitialTab] = useState<"details" | "messages">("details");
+  const [statusClaim, setStatusClaim] = useState<ClaimListItem | null>(null);
   const [resubmitClaim, setResubmitClaim] = useState<ClaimListItem | null>(null);
   const [editTravelAmt, setEditTravelAmt] = useState("");
   const [editDa, setEditDa] = useState("");
@@ -58,9 +69,8 @@ export default function EmployeeHistoryPage() {
         body: fd,
       });
       const data = await res.json();
-      if (!res.ok) {
-        toast.error(data.error || "Resubmission failed");
-      } else {
+      if (!res.ok) toast.error(data.error || "Resubmission failed");
+      else {
         toast.success(`Claim ${resubmitClaim.claimRef} corrected and resubmitted!`);
         setResubmitClaim(null);
         load();
@@ -85,9 +95,9 @@ export default function EmployeeHistoryPage() {
     <AppShell
       role="EMPLOYEE"
       title="My Claim History"
-      subtitle="Track claim statuses, inspect approver remarks, and correct returned claims."
+      subtitle="View live claim status, message your verifier if a claim is not approved, and resubmit returned claims."
     >
-      <div className="space-y-5">
+      <div className="space-y-4 min-w-0">
         <Card className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="relative flex-1 max-w-md">
             <Search className="h-4 w-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -98,73 +108,127 @@ export default function EmployeeHistoryPage() {
               className="pl-10"
             />
           </div>
-          <span className="text-xs text-slate-400">{filtered.length} claim(s) shown</span>
+          <span className="text-xs text-slate-400">{filtered.length} claim(s)</span>
         </Card>
 
-        <Card>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-white/10 text-xs text-slate-400">
-                  <th className="py-2.5 pr-4">Claim Ref</th>
-                  <th className="py-2.5 pr-4">Cycle</th>
-                  <th className="py-2.5 pr-4">Travel Date</th>
-                  <th className="py-2.5 pr-4">Route</th>
-                  <th className="py-2.5 pr-4">Amount</th>
-                  <th className="py-2.5 pr-4">Status</th>
-                  <th className="py-2.5 pr-4">Latest Remarks</th>
-                  <th className="py-2.5 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/5">
-                {filtered.map((c) => {
-                  const latestAction = c.approvalActions[c.approvalActions.length - 1];
-                  const isReturned = c.status.endsWith("_RETURNED");
-                  return (
-                    <tr key={c.id} className="hover:bg-white/[0.03]">
-                      <td className="py-3 pr-4 font-mono text-xs text-cyan-300 font-semibold">
-                        {c.claimRef}
-                      </td>
-                      <td className="py-3 pr-4 text-xs text-slate-300 whitespace-nowrap">
-                        {c.cycle.name}
-                      </td>
-                      <td className="py-3 pr-4 text-xs text-slate-300 whitespace-nowrap">
-                        {formatDate(c.travelDate)}
-                      </td>
-                      <td className="py-3 pr-4 text-xs text-slate-200 max-w-[180px] truncate">
-                        {c.fromLocation} → {c.toLocation}
-                      </td>
-                      <td className="py-3 pr-4 font-semibold text-white whitespace-nowrap">
-                        {formatCurrency(c.totalAmount)}
-                      </td>
-                      <td className="py-3 pr-4">
+        {/* Responsive Card-Table hybrid so sidebar NEVER clips or hides claim details! */}
+        <div className="space-y-3">
+          {filtered.length === 0 ? (
+            <Card>
+              <p className="text-sm text-slate-400 py-8 text-center">No claims found.</p>
+            </Card>
+          ) : (
+            filtered.map((c) => {
+              const latestAction = c.approvalActions[c.approvalActions.length - 1];
+              const isReturned = c.status.endsWith("_RETURNED");
+              const isUnapproved =
+                !["CLIENT_APPROVED", "BATCH_INCLUDED", "INVOICED", "PAID"].includes(c.status);
+
+              return (
+                <Card
+                  key={c.id}
+                  hover
+                  className="p-4 flex flex-col gap-3 border-violet-500/20"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-1 min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-xs font-bold text-cyan-300 bg-cyan-500/10 border border-cyan-400/25 px-2 py-0.5 rounded-md">
+                          {c.claimRef}
+                        </span>
                         <StatusBadge status={c.status} />
-                      </td>
-                      <td className="py-3 pr-4 text-xs text-slate-400 max-w-[200px] truncate">
-                        {latestAction ? latestAction.remarks : "—"}
-                      </td>
-                      <td className="py-3 text-right whitespace-nowrap space-x-2">
-                        {isReturned && (
-                          <Button size="sm" variant="warning" onClick={() => openResubmit(c)}>
-                            <RotateCcw className="h-3.5 w-3.5" /> Resubmit
-                          </Button>
-                        )}
-                        <Button size="sm" variant="secondary" onClick={() => setSelectedClaim(c)}>
-                          <Eye className="h-3.5 w-3.5" /> View
-                        </Button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </Card>
+                        <span className="text-xs text-slate-400">
+                          {formatDate(c.travelDate)} · {c.cycle.name}
+                        </span>
+                      </div>
+                      <p className="text-sm font-medium text-white">
+                        {c.fromLocation} → {c.toLocation}{" "}
+                        <span className="text-xs text-slate-400 font-normal">
+                          ({c.travelMode} · {c.claimedDistance} km · {c.attachments.length} bill
+                          {c.attachments.length === 1 ? "" : "s"})
+                        </span>
+                      </p>
+                      <p className="text-xs text-slate-400">{c.purpose}</p>
+                      {latestAction && (
+                        <p className="text-xs text-amber-300/90 mt-1">
+                          <strong>{latestAction.level} Note:</strong> {latestAction.remarks}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      <p className="text-lg font-bold text-white">
+                        {formatCurrency(c.totalAmount)}
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        Travel {formatCurrency(c.travelAmount)} + DA{" "}
+                        {formatCurrency(c.dailyAllowance)}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Clean Action Row — always 100% visible without scrolling! */}
+                  <div className="flex flex-wrap items-center justify-end gap-2 pt-2.5 border-t border-white/10">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setStatusClaim(c)}
+                    >
+                      <Activity className="h-3.5 w-3.5 text-cyan-400" /> View Claim Status
+                    </Button>
+
+                    <Button
+                      size="sm"
+                      variant={isUnapproved ? "primary" : "secondary"}
+                      onClick={() => {
+                        setModalInitialTab("messages");
+                        setSelectedClaim(c);
+                      }}
+                    >
+                      <MessageSquare className="h-3.5 w-3.5" /> Message Verifier
+                    </Button>
+
+                    {isReturned && (
+                      <Button size="sm" variant="warning" onClick={() => openResubmit(c)}>
+                        <RotateCcw className="h-3.5 w-3.5" /> Resubmit
+                      </Button>
+                    )}
+
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        setModalInitialTab("details");
+                        setSelectedClaim(c);
+                      }}
+                    >
+                      <Eye className="h-3.5 w-3.5" /> Bills &amp; Details
+                    </Button>
+                  </div>
+                </Card>
+              );
+            })
+          )}
+        </div>
       </div>
+
+      {statusClaim && (
+        <ClaimStatusModal
+          claim={statusClaim}
+          onClose={() => setStatusClaim(null)}
+          onOpenChat={() => {
+            const target = statusClaim;
+            setStatusClaim(null);
+            setModalInitialTab("messages");
+            setSelectedClaim(target);
+          }}
+        />
+      )}
 
       {selectedClaim && (
         <ClaimDetailModal
           claim={selectedClaim}
+          initialTab={modalInitialTab}
           onClose={() => setSelectedClaim(null)}
           onUpdated={load}
           canEditOcr
@@ -236,7 +300,7 @@ export default function EmployeeHistoryPage() {
               </div>
               <div>
                 <label className="text-xs text-slate-400 block mb-1">
-                  Attach Additional / Corrected Bill (original bill is retained)
+                  Attach Additional / Corrected Bill
                 </label>
                 <label className="cosmic-input flex items-center gap-2 rounded-xl px-3 py-2 text-xs text-slate-300 cursor-pointer">
                   <Upload className="h-4 w-4 text-violet-400" />

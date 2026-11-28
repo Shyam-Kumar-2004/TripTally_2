@@ -21,10 +21,10 @@ export const ALL_ROLES: UserRole[] = [
 export const ROLE_LABELS: Record<UserRole, string> = {
   EMPLOYEE: "Employee",
   VERIFIER: "Verifier (Level 1)",
-  CLIENT_AUTHORISER: "Client Authoriser (Level 2)",
-  HR_TADA_COORDINATOR: "HR TADA Coordinator",
+  HR_TADA_COORDINATOR: "HR TADA Coordinator (Level 2)",
+  CLIENT_AUTHORISER: "Client Authoriser (Level 3)",
   FINANCE: "Finance Team",
-  ADMIN: "Administrator",
+  ADMIN: "App Administrator",
 };
 
 export const ROLE_HOME_PATH: Record<UserRole, string> = {
@@ -57,16 +57,16 @@ export type ClaimStatus = (typeof CLAIM_STATUSES)[keyof typeof CLAIM_STATUSES];
 
 export const CLAIM_STATUS_LABELS: Record<string, string> = {
   DRAFT: "Draft",
-  SUBMITTED: "Submitted (Pending L1)",
-  VERIFIER_APPROVED: "L1 Verified (Pending Client)",
+  SUBMITTED: "Submitted (Pending Verifier L1)",
+  VERIFIER_APPROVED: "L1 Verified (Pending HR L2)",
   VERIFIER_REJECTED: "Rejected by Verifier",
   VERIFIER_RETURNED: "Returned by Verifier",
-  CLIENT_APPROVED: "Client Approved (Pending HR)",
-  CLIENT_REJECTED: "Rejected by Client",
-  CLIENT_RETURNED: "Returned by Client",
-  HR_APPROVED: "HR Verified",
+  HR_APPROVED: "L2 HR Approved (Pending Client L3)",
   HR_REJECTED: "Rejected by HR",
   HR_RETURNED: "Returned by HR",
+  CLIENT_APPROVED: "L3 Client Approved (Ready for Batch)",
+  CLIENT_REJECTED: "Rejected by Client",
+  CLIENT_RETURNED: "Returned by Client",
   BATCH_INCLUDED: "Batch Frozen",
   INVOICED: "Invoiced",
   PAID: "Paid & Closed",

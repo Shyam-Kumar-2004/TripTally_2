@@ -8,9 +8,8 @@ import { logAudit } from "@/lib/audit";
 export async function GET(req: NextRequest) {
   const auth = await requireApiAuth(req, [
     ROLES.HR_TADA_COORDINATOR,
-    ROLES.FINANCE,
     ROLES.CLIENT_AUTHORISER,
-    ROLES.ADMIN,
+    ROLES.FINANCE,
   ]);
   if (auth.error || !auth.user) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
@@ -40,8 +39,15 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ batches });
 }
 
+/**
+ * Both HR TADA Coordinator and Client Authoriser can consolidate fully approved claims
+ * (CLIENT_APPROVED, i.e., passed Verifier L1 -> HR L2 -> Client Authoriser L3) into a batch.
+ */
 export async function POST(req: NextRequest) {
-  const auth = await requireApiAuth(req, [ROLES.HR_TADA_COORDINATOR]);
+  const auth = await requireApiAuth(req, [
+    ROLES.HR_TADA_COORDINATOR,
+    ROLES.CLIENT_AUTHORISER,
+  ]);
   if (auth.error || !auth.user) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
@@ -54,7 +60,7 @@ export async function POST(req: NextRequest) {
 
     if (!cycleId || !clientDivision || claimIds.length === 0) {
       return NextResponse.json(
-        { error: "Select a cycle, client/division, and at least one eligible claim." },
+        { error: "Select a cycle, client/division, and at least one Client-Authorised claim." },
         { status: 400 }
       );
     }
@@ -68,14 +74,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "One or more claims not found." }, { status: 404 });
     }
 
-    // HARD RULE: Block HR consolidation if ANY claim lacks Client Authoriser approval
+    // HARD RULE: Only claims that completed L1 Verifier -> L2 HR -> L3 Client Authoriser can be batched
     const unapproved = claims.find(
-      (c) => !["CLIENT_APPROVED", "HR_APPROVED"].includes(c.status) || c.batchId !== null
+      (c) => c.status !== "CLIENT_APPROVED" || c.batchId !== null
     );
     if (unapproved) {
       return NextResponse.json(
         {
-          error: `Claim ${unapproved.claimRef} cannot be consolidated (status: ${unapproved.status}). Client Authoriser approval is mandatory and claims cannot belong to another batch.`,
+          error: `Claim ${unapproved.claimRef} cannot be consolidated (status: ${unapproved.status}). Full L1 Verifier -> L2 HR -> L3 Client Authoriser approval is mandatory.`,
         },
         { status: 400 }
       );
@@ -102,7 +108,7 @@ export async function POST(req: NextRequest) {
 
       await tx.tadaClaim.updateMany({
         where: { id: { in: claimIds } },
-        data: { batchId: created.id, status: "HR_APPROVED" },
+        data: { batchId: created.id },
       });
 
       return created;

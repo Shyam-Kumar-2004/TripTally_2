@@ -1,33 +1,53 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireApiAuth } from "@/lib/auth";
 import { ROLES } from "@/lib/constants";
-import { generateBatchExcelBuffer } from "@/lib/excel";
+import { generateClaimsExcelBuffer } from "@/lib/excel";
 import { logAudit } from "@/lib/audit";
 
+/**
+ * Generates formula-based Excel workbooks (.xlsx) for:
+ * - Batch (?batchId=...)
+ * - Individual Employee (?employeeId=...&cycleId=...)
+ * - Bulk Export (?mode=bulk&cycleId=...&clientDivision=...)
+ */
 export async function GET(req: NextRequest) {
   const auth = await requireApiAuth(req, [
     ROLES.HR_TADA_COORDINATOR,
-    ROLES.FINANCE,
     ROLES.CLIENT_AUTHORISER,
-    ROLES.ADMIN,
+    ROLES.FINANCE,
   ]);
   if (auth.error || !auth.user) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
 
-  const batchId = req.nextUrl.searchParams.get("batchId");
-  if (!batchId) {
-    return NextResponse.json({ error: "batchId query parameter is required" }, { status: 400 });
+  const sp = req.nextUrl.searchParams;
+  const batchId = sp.get("batchId") || undefined;
+  const employeeId = sp.get("employeeId") || undefined;
+  const cycleId = sp.get("cycleId") || undefined;
+  const clientDivision = sp.get("clientDivision") || undefined;
+  const mode = sp.get("mode") || undefined;
+
+  if (!batchId && !employeeId && mode !== "bulk") {
+    return NextResponse.json(
+      { error: "Provide batchId, employeeId, or mode=bulk" },
+      { status: 400 }
+    );
   }
 
   try {
-    const { buffer, filename } = await generateBatchExcelBuffer(batchId);
+    const { buffer, filename, claimCount } = await generateClaimsExcelBuffer({
+      batchId,
+      employeeId,
+      cycleId,
+      clientDivision,
+    });
+
     await logAudit({
       userId: auth.user.id,
       action: "EXCEL_EXPORTED",
-      entityType: "ClaimBatch",
-      entityId: batchId,
-      newValue: { filename },
+      entityType: batchId ? "ClaimBatch" : employeeId ? "Employee" : "BulkExport",
+      entityId: batchId || employeeId || "bulk",
+      newValue: { filename, claimCount },
     });
 
     return new NextResponse(new Uint8Array(buffer), {

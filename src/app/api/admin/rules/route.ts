@@ -98,3 +98,33 @@ export async function PATCH(req: NextRequest) {
 
   return NextResponse.json({ rule: updated });
 }
+
+export async function DELETE(req: NextRequest) {
+  const auth = await requireApiAuth(req, [ROLES.ADMIN]);
+  if (auth.error || !auth.user) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
+  }
+
+  const id = req.nextUrl.searchParams.get("id")?.trim();
+  if (!id) {
+    return NextResponse.json({ error: "Policy rule id is required" }, { status: 400 });
+  }
+
+  const existing = await prisma.allowanceRule.findUnique({ where: { id } });
+  if (!existing) {
+    return NextResponse.json({ error: "Policy rule not found" }, { status: 404 });
+  }
+
+  await prisma.allowanceRule.delete({ where: { id } });
+
+  await logAudit({
+    userId: auth.user.id,
+    action: "ALLOWANCE_RULE_DELETED",
+    entityType: "AllowanceRule",
+    entityId: id,
+    previousValue: existing,
+    ipAddress: getClientIp(req),
+  });
+
+  return NextResponse.json({ ok: true });
+}

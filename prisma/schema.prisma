@@ -23,6 +23,8 @@ model User {
 
   employeeProfile     Employee?        @relation("UserEmployee")
   verifiedEmployees   Employee[]       @relation("VerifierEmployees")
+  hrAssignedEmployees Employee[]       @relation("HrEmployees")
+  clientAuthEmployees Employee[]       @relation("ClientAuthEmployees")
   uploadedAttachments Attachment[]     @relation("AttachmentUploader")
   confirmedOcrRecords OcrRecord[]      @relation("OcrConfirmer")
   approvalActions     ApprovalAction[] @relation("ApprovalActor")
@@ -30,6 +32,7 @@ model User {
   auditLogs           AuditLog[]       @relation("AuditActor")
   frozenBatches       ClaimBatch[]     @relation("BatchFreezer")
   recordedPayments    Payment[]        @relation("PaymentRecorder")
+  sentMessages        ClaimMessage[]   @relation("MessageSender")
 
   @@index([mobile])
   @@index([role])
@@ -37,23 +40,27 @@ model User {
 
 // 2. Employee Master
 model Employee {
-  id             String   @id @default(cuid())
-  employeeId     String   @unique
-  name           String
-  mobile         String   @unique
-  email          String?
-  clientDivision String
-  grade          String   @default("Standard")
-  verifierId     String?
-  userId         String?  @unique
-  active         Boolean  @default(true)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id                 String   @id @default(cuid())
+  employeeId         String   @unique
+  name               String
+  mobile             String   @unique
+  email              String?
+  clientDivision     String
+  grade              String   @default("Standard")
+  verifierId         String?
+  hrCoordinatorId    String?
+  clientAuthoriserId String?
+  userId             String?  @unique
+  active             Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 
-  verifier User?       @relation("VerifierEmployees", fields: [verifierId], references: [id])
-  user     User?       @relation("UserEmployee", fields: [userId], references: [id])
-  vehicles Vehicle[]
-  claims   TadaClaim[]
+  verifier         User?       @relation("VerifierEmployees", fields: [verifierId], references: [id])
+  hrCoordinator    User?       @relation("HrEmployees", fields: [hrCoordinatorId], references: [id])
+  clientAuthoriser User?       @relation("ClientAuthEmployees", fields: [clientAuthoriserId], references: [id])
+  user             User?       @relation("UserEmployee", fields: [userId], references: [id])
+  vehicles         Vehicle[]
+  claims           TadaClaim[]
 
   @@index([employeeId])
   @@index([verifierId])
@@ -132,6 +139,7 @@ model TadaClaim {
   attachments     Attachment[]
   approvalActions ApprovalAction[]
   flags           ClaimFlag[]
+  messages        ClaimMessage[]
 
   @@index([claimRef])
   @@index([employeeId, cycleId])
@@ -347,4 +355,19 @@ model SystemSetting {
   key       String   @id
   value     String
   updatedAt DateTime @updatedAt
+}
+
+// 16. In-App Claim Messages (Employee <-> Verifier / HR / Client Authoriser)
+model ClaimMessage {
+  id        String   @id @default(cuid())
+  claimId   String
+  senderId  String
+  message   String
+  createdAt DateTime @default(now())
+
+  claim  TadaClaim @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  sender User      @relation("MessageSender", fields: [senderId], references: [id])
+
+  @@index([claimId])
+  @@index([createdAt])
 }

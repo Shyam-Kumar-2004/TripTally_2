@@ -9,7 +9,7 @@ export async function GET(req: NextRequest) {
   const auth = await requireApiAuth(req, [
     ROLES.FINANCE,
     ROLES.HR_TADA_COORDINATOR,
-    ROLES.ADMIN,
+    ROLES.CLIENT_AUTHORISER,
   ]);
   if (auth.error || !auth.user) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });

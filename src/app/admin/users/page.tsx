@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { AppShell } from "@/components/layout/AppShell";
-import { Button, Card, Input, Select } from "@/components/ui/primitives";
+import { Button, Card, Input, PasswordInput, Select } from "@/components/ui/primitives";
 import { ALL_ROLES, ROLE_LABELS, UserRole } from "@/lib/constants";
 import { UserPlus, Unlock, KeyRound, Power } from "lucide-react";
 import { toast } from "sonner";
@@ -23,6 +23,7 @@ export default function AdminUsersPage() {
   const [name, setName] = useState("");
   const [mobile, setMobile] = useState("");
   const [role, setRole] = useState<UserRole>("EMPLOYEE");
+  const [password, setPassword] = useState("TripTally@123");
   const [saving, setSaving] = useState(false);
 
   async function load() {
@@ -41,7 +42,7 @@ export default function AdminUsersPage() {
       const res = await fetch("/api/admin/users", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, mobile, role }),
+        body: JSON.stringify({ name, mobile, role, password }),
       });
       const d = await res.json();
       if (!res.ok) toast.error(d.error || "Failed");
@@ -81,7 +82,7 @@ export default function AdminUsersPage() {
           <h3 className="text-sm font-semibold text-white flex items-center gap-2 mb-4">
             <UserPlus className="h-4 w-4 text-violet-400" /> Create New User
           </h3>
-          <form onSubmit={handleCreate} className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+          <form onSubmit={handleCreate} className="grid grid-cols-1 sm:grid-cols-5 gap-3">
             <Input placeholder="Full Name" value={name} onChange={(e) => setName(e.target.value)} required />
             <Input
               placeholder="10-Digit Mobile"
@@ -97,6 +98,12 @@ export default function AdminUsersPage() {
                 </option>
               ))}
             </Select>
+            <PasswordInput
+              placeholder="Initial Password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+            />
             <Button type="submit" loading={saving}>
               Create User
             </Button>

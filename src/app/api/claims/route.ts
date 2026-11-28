@@ -19,7 +19,11 @@ const claimInclude = {
       mobile: true,
       userId: true,
       verifierId: true,
+      hrCoordinatorId: true,
+      clientAuthoriserId: true,
       verifier: { select: { id: true, name: true } },
+      hrCoordinator: { select: { id: true, name: true } },
+      clientAuthoriser: { select: { id: true, name: true } },
       vehicles: { select: { id: true, vehicleNumber: true, type: true } },
     },
   },
@@ -44,6 +48,9 @@ const claimInclude = {
     },
     orderBy: { createdAt: "asc" as const },
   },
+  _count: {
+    select: { messages: true },
+  },
 };
 
 export async function GET(req: NextRequest) {
@@ -57,6 +64,7 @@ export async function GET(req: NextRequest) {
   const status = sp.get("status") || undefined;
   const cycleId = sp.get("cycleId") || undefined;
   const clientDivision = sp.get("clientDivision") || undefined;
+  const employeeId = sp.get("employeeId") || undefined;
   const search = sp.get("search")?.trim() || undefined;
   const flagType = sp.get("flagType") || undefined;
   const queue = sp.get("queue") || undefined;
@@ -65,33 +73,32 @@ export async function GET(req: NextRequest) {
   const where: Record<string, any> = {};
 
   // Strict Role & Record-Level Isolation
+  // New workflow: Employee -> Verifier (L1) -> HR TADA Coordinator (L2) -> Client Authoriser (L3)
   if (user.role === ROLES.EMPLOYEE) {
-    if (!user.employeeProfile) {
-      return NextResponse.json({ claims: [] });
-    }
+    if (!user.employeeProfile) return NextResponse.json({ claims: [] });
     where.employeeId = user.employeeProfile.id;
   } else if (user.role === ROLES.VERIFIER) {
     where.employee = { verifierId: user.id };
-  } else if (user.role === ROLES.CLIENT_AUTHORISER) {
-    // Client Authoriser retains saved visibility of EVERY user's claims (all statuses).
-    // If ?queue=pending is passed, filter to VERIFIER_APPROVED queue.
+  } else if (user.role === ROLES.HR_TADA_COORDINATOR) {
     if (queue === "pending") {
       where.status = "VERIFIER_APPROVED";
+    } else if (queue === "batch-ready" || queue === "post-auth") {
+      where.status = "CLIENT_APPROVED";
     }
-  } else if (user.role === ROLES.HR_TADA_COORDINATOR) {
-    // HR TADA Coordinator retains saved visibility of EVERY user's claims (all statuses).
-    if (queue === "post-auth") {
-      where.status = { in: ["CLIENT_APPROVED", "HR_APPROVED"] };
+  } else if (user.role === ROLES.CLIENT_AUTHORISER) {
+    if (queue === "pending") {
+      where.status = "HR_APPROVED";
+    } else if (queue === "batch-ready" || queue === "post-auth") {
+      where.status = "CLIENT_APPROVED";
     }
   } else if (user.role === ROLES.FINANCE) {
     where.status = { in: ["BATCH_INCLUDED", "INVOICED", "PAID"] };
   }
 
-  if (status && status !== "ALL") {
-    where.status = status;
-  }
-  if (cycleId && cycleId !== "ALL") {
-    where.cycleId = cycleId;
+  if (status && status !== "ALL") where.status = status;
+  if (cycleId && cycleId !== "ALL") where.cycleId = cycleId;
+  if (employeeId && employeeId !== "ALL" && user.role !== ROLES.EMPLOYEE) {
+    where.employeeId = employeeId;
   }
   if (clientDivision && clientDivision !== "ALL") {
     where.employee = { ...(where.employee || {}), clientDivision };
@@ -119,9 +126,9 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ claims });
 }
 
-const createClaimSchema = z.object({
+const entrySchema = z.object({
   cycleId: z.string().min(1, "Claim cycle is required"),
-  travelDate: z.string().min(1, "Travel date is required"),
+  travelDate: z.string().min(1, "Claim / Bill date is required"),
   fromLocation: z.string().min(2, "Origin location is required"),
   toLocation: z.string().min(2, "Destination location is required"),
   purpose: z.string().min(3, "Travel purpose is required"),
@@ -132,8 +139,47 @@ const createClaimSchema = z.object({
   claimedDistance: z.number().min(0).default(0),
   travelAmount: z.number().min(0, "Travel amount must be non-negative"),
   dailyAllowance: z.number().min(0, "Daily allowance must be non-negative").default(0),
+  ocrConfirmedByFile: z.array(z.record(z.unknown())).optional(),
   ocrConfirmed: z.record(z.unknown()).optional(),
 });
+
+function dateKey(d: Date | string): string {
+  const dt = typeof d === "string" ? new Date(d) : d;
+  return dt.toISOString().slice(0, 10);
+}
+
+/**
+ * Checks whether an employee already has an existing non-rejected claim on the same calendar date
+ * (matching travelDate OR any OCR billDate) to prevent duplicate claims for the same bill date.
+ */
+async function findDuplicateDateClaim(employeeId: string, isoDate: string) {
+  const start = new Date(`${isoDate}T00:00:00.000Z`);
+  const end = new Date(`${isoDate}T23:59:59.999Z`);
+
+  const byTravelDate = await prisma.tadaClaim.findFirst({
+    where: {
+      employeeId,
+      travelDate: { gte: start, lte: end },
+      status: { notIn: ["VERIFIER_REJECTED", "HR_REJECTED", "CLIENT_REJECTED"] },
+    },
+    select: { claimRef: true, travelDate: true },
+  });
+  if (byTravelDate) return byTravelDate.claimRef;
+
+  const byOcrBillDate = await prisma.ocrRecord.findFirst({
+    where: {
+      extractedBillDate: isoDate,
+      attachment: {
+        claim: {
+          employeeId,
+          status: { notIn: ["VERIFIER_REJECTED", "HR_REJECTED", "CLIENT_REJECTED"] },
+        },
+      },
+    },
+    include: { attachment: { include: { claim: { select: { claimRef: true } } } } },
+  });
+  return byOcrBillDate?.attachment.claim.claimRef ?? null;
+}
 
 export async function POST(req: NextRequest) {
   const auth = await requireApiAuth(req, [ROLES.EMPLOYEE]);
@@ -144,216 +190,290 @@ export async function POST(req: NextRequest) {
   const employee = auth.user.employeeProfile;
   if (!employee) {
     return NextResponse.json(
-      { error: "Employee profile not linked to your login. Contact HR/Admin." },
+      { error: "Employee profile not linked to your login. Contact App Admin." },
       { status: 400 }
     );
   }
 
   try {
     const contentType = req.headers.get("content-type") || "";
-    let payloadRaw: Record<string, unknown> = {};
-    const uploadedFiles: { buffer: Buffer; name: string }[] = [];
+    const entriesToProcess: {
+      data: z.infer<typeof entrySchema>;
+      files: { buffer: Buffer; name: string }[];
+    }[] = [];
 
     if (contentType.includes("multipart/form-data")) {
       const formData = await req.formData();
-      const getStr = (k: string) => String(formData.get(k) ?? "").trim();
-      const getOptNum = (k: string) => {
-        const v = formData.get(k);
-        if (v === null || v === "") return null;
-        const n = Number(v);
-        return Number.isNaN(n) ? null : n;
-      };
+      const entriesJson = formData.get("entries");
 
-      const ocrConfirmedStr = getStr("ocrConfirmed");
-      payloadRaw = {
-        cycleId: getStr("cycleId"),
-        travelDate: getStr("travelDate"),
-        fromLocation: getStr("fromLocation"),
-        toLocation: getStr("toLocation"),
-        purpose: getStr("purpose"),
-        claimCategory: getStr("claimCategory") || "Travel & Fuel",
-        travelMode: getStr("travelMode"),
-        openingKm: getOptNum("openingKm"),
-        closingKm: getOptNum("closingKm"),
-        claimedDistance: getOptNum("claimedDistance") ?? 0,
-        travelAmount: getOptNum("travelAmount") ?? 0,
-        dailyAllowance: getOptNum("dailyAllowance") ?? 0,
-        ocrConfirmed: ocrConfirmedStr ? JSON.parse(ocrConfirmedStr) : undefined,
-      };
-
-      const files = formData.getAll("files");
-      for (const f of files) {
-        if (f instanceof File && f.size > 0) {
-          const ab = await f.arrayBuffer();
-          uploadedFiles.push({ buffer: Buffer.from(ab), name: f.name });
+      if (entriesJson && typeof entriesJson === "string") {
+        // Multi-entry submission in one go!
+        const parsedArr = JSON.parse(entriesJson) as unknown[];
+        if (!Array.isArray(parsedArr) || parsedArr.length === 0) {
+          return NextResponse.json({ error: "Add at least one claim entry." }, { status: 400 });
         }
+
+        for (let i = 0; i < parsedArr.length; i++) {
+          const parsed = entrySchema.safeParse(parsedArr[i]);
+          if (!parsed.success) {
+            return NextResponse.json(
+              { error: `Entry #${i + 1}: ${parsed.error.errors[0]?.message || "Invalid data"}` },
+              { status: 400 }
+            );
+          }
+          const rawFiles = formData.getAll(`files_${i}`);
+          const entryFiles: { buffer: Buffer; name: string }[] = [];
+          for (const f of rawFiles) {
+            if (f instanceof File && f.size > 0) {
+              entryFiles.push({ buffer: Buffer.from(await f.arrayBuffer()), name: f.name });
+            }
+          }
+          if (entryFiles.length === 0) {
+            return NextResponse.json(
+              { error: `Entry #${i + 1}: At least one valid supporting bill (PDF, JPG, PNG) is required.` },
+              { status: 400 }
+            );
+          }
+          entriesToProcess.push({ data: parsed.data, files: entryFiles });
+        }
+      } else {
+        // Single-entry backwards-compatible formData
+        const getStr = (k: string) => String(formData.get(k) ?? "").trim();
+        const getOptNum = (k: string) => {
+          const v = formData.get(k);
+          if (v === null || v === "") return null;
+          const n = Number(v);
+          return Number.isNaN(n) ? null : n;
+        };
+        const ocrConfirmedStr = getStr("ocrConfirmed");
+        const parsed = entrySchema.safeParse({
+          cycleId: getStr("cycleId"),
+          travelDate: getStr("travelDate"),
+          fromLocation: getStr("fromLocation"),
+          toLocation: getStr("toLocation"),
+          purpose: getStr("purpose"),
+          claimCategory: getStr("claimCategory") || "Travel & Fuel",
+          travelMode: getStr("travelMode"),
+          openingKm: getOptNum("openingKm"),
+          closingKm: getOptNum("closingKm"),
+          claimedDistance: getOptNum("claimedDistance") ?? 0,
+          travelAmount: getOptNum("travelAmount") ?? 0,
+          dailyAllowance: getOptNum("dailyAllowance") ?? 0,
+          ocrConfirmed: ocrConfirmedStr ? JSON.parse(ocrConfirmedStr) : undefined,
+        });
+        if (!parsed.success) {
+          return NextResponse.json(
+            { error: parsed.error.errors[0]?.message || "Invalid claim data" },
+            { status: 400 }
+          );
+        }
+        const entryFiles: { buffer: Buffer; name: string }[] = [];
+        for (const f of formData.getAll("files")) {
+          if (f instanceof File && f.size > 0) {
+            entryFiles.push({ buffer: Buffer.from(await f.arrayBuffer()), name: f.name });
+          }
+        }
+        if (entryFiles.length === 0) {
+          return NextResponse.json(
+            { error: "At least one valid supporting bill or document (PDF, JPG, or PNG) must be attached." },
+            { status: 400 }
+          );
+        }
+        entriesToProcess.push({ data: parsed.data, files: entryFiles });
       }
     } else {
-      payloadRaw = await req.json();
-    }
-
-    const parsed = createClaimSchema.safeParse(payloadRaw);
-    if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.errors[0]?.message || "Invalid claim data" },
+        { error: "Multipart form-data with supporting bill attachment is required." },
         { status: 400 }
       );
     }
 
-    // Require at least one valid bill/supporting document before submission
-    if (uploadedFiles.length === 0) {
-      return NextResponse.json(
-        {
-          error:
-            "At least one valid supporting bill or document (PDF, JPG, or PNG) must be attached before submission.",
-        },
-        { status: 400 }
-      );
-    }
+    // PRE-VALIDATION PASS: Check cycle status, late rules, and NON-REPEATING BILL DATES across DB & batch!
+    const batchDatesSeen = new Set<string>();
+    const validatedPackages = [];
 
-    const data = parsed.data;
-    const cycle = await prisma.claimCycle.findUnique({ where: { id: data.cycleId } });
-    if (!cycle) {
-      return NextResponse.json({ error: "Selected claim cycle not found." }, { status: 400 });
-    }
-    if (cycle.status !== "OPEN") {
-      return NextResponse.json(
-        { error: "This claim cycle is closed and no longer accepts new submissions." },
-        { status: 400 }
-      );
-    }
+    for (let idx = 0; idx < entriesToProcess.length; idx++) {
+      const { data, files } = entriesToProcess[idx];
+      const prefix = entriesToProcess.length > 1 ? `Entry #${idx + 1}: ` : "";
 
-    const travelDate = new Date(data.travelDate);
-    if (Number.isNaN(travelDate.getTime())) {
-      return NextResponse.json({ error: "Invalid travel date." }, { status: 400 });
-    }
-
-    // Late submission policy enforcement
-    if (
-      cycle.lateSubmissionRule === "BLOCK" &&
-      (travelDate < cycle.startDate || travelDate > cycle.endDate)
-    ) {
-      return NextResponse.json(
-        {
-          error: `Travel date is outside cycle "${cycle.name}" and late submissions are blocked by policy.`,
-        },
-        { status: 400 }
-      );
-    }
-
-    // Validate & save all uploaded files BEFORE creating claim
-    const savedFiles = [];
-    for (const f of uploadedFiles) {
-      const res = validateAndSaveUpload(f.buffer, f.name);
-      if (!res.ok) {
-        return NextResponse.json({ error: res.error }, { status: 400 });
+      const cycle = await prisma.claimCycle.findUnique({ where: { id: data.cycleId } });
+      if (!cycle) {
+        return NextResponse.json({ error: `${prefix}Selected claim cycle not found.` }, { status: 400 });
       }
-      savedFiles.push(res.file);
+      if (cycle.status !== "OPEN") {
+        return NextResponse.json(
+          { error: `${prefix}Claim cycle "${cycle.name}" is closed.` },
+          { status: 400 }
+        );
+      }
+
+      const travelDate = new Date(data.travelDate);
+      if (Number.isNaN(travelDate.getTime())) {
+        return NextResponse.json({ error: `${prefix}Invalid claim/bill date.` }, { status: 400 });
+      }
+
+      const isoDate = dateKey(travelDate);
+
+      // Prevent duplicate claim date within the same multi-entry submission
+      if (batchDatesSeen.has(isoDate)) {
+        return NextResponse.json(
+          {
+            error: `${prefix}Duplicate bill/claim date (${isoDate}) inside this submission. Each claim entry must have a unique bill date.`,
+          },
+          { status: 409 }
+        );
+      }
+      batchDatesSeen.add(isoDate);
+
+      // Prevent repeating a claim bill date already submitted by this employee
+      const existingRef = await findDuplicateDateClaim(employee.id, isoDate);
+      if (existingRef) {
+        return NextResponse.json(
+          {
+            error: `${prefix}A claim for bill/travel date ${isoDate} already exists (${existingRef}). Same claim bill date cannot be repeated.`,
+          },
+          { status: 409 }
+        );
+      }
+
+      if (
+        cycle.lateSubmissionRule === "BLOCK" &&
+        (travelDate < cycle.startDate || travelDate > cycle.endDate)
+      ) {
+        return NextResponse.json(
+          { error: `${prefix}Date falls outside cycle "${cycle.name}" and late submissions are blocked.` },
+          { status: 400 }
+        );
+      }
+
+      // Validate all files magic-bytes & sizes upfront
+      const savedFiles = [];
+      for (const f of files) {
+        const res = validateAndSaveUpload(f.buffer, f.name);
+        if (!res.ok) {
+          return NextResponse.json({ error: `${prefix}${res.error}` }, { status: 400 });
+        }
+        savedFiles.push(res.file);
+      }
+
+      validatedPackages.push({ data, cycle, travelDate, savedFiles });
     }
 
-    // Compute odometer distance if both opening & closing provided and valid
-    let claimedDistance = data.claimedDistance;
-    if (
-      data.openingKm !== null &&
-      data.openingKm !== undefined &&
-      data.closingKm !== null &&
-      data.closingKm !== undefined &&
-      data.closingKm >= data.openingKm &&
-      claimedDistance === 0
-    ) {
-      claimedDistance = Number((data.closingKm - data.openingKm).toFixed(2));
-    }
+    // CREATE ALL CLAIMS + RUN LOCAL OCR ON EVERY SINGLE IMAGE/PDF
+    const createdClaims = [];
+    for (const pkg of validatedPackages) {
+      const { data, cycle, travelDate, savedFiles } = pkg;
 
-    const totalAmount = Number((data.travelAmount + data.dailyAllowance).toFixed(2));
-    const claimRef = await generateClaimRef();
+      let claimedDistance = data.claimedDistance;
+      if (
+        data.openingKm !== null &&
+        data.openingKm !== undefined &&
+        data.closingKm !== null &&
+        data.closingKm !== undefined &&
+        data.closingKm >= data.openingKm &&
+        claimedDistance === 0
+      ) {
+        claimedDistance = Number((data.closingKm - data.openingKm).toFixed(2));
+      }
 
-    const claim = await prisma.tadaClaim.create({
-      data: {
-        claimRef,
-        employeeId: employee.id,
-        cycleId: cycle.id,
-        travelDate,
-        fromLocation: data.fromLocation,
-        toLocation: data.toLocation,
-        purpose: data.purpose,
-        claimCategory: data.claimCategory,
-        travelMode: data.travelMode,
-        openingKm: data.openingKm ?? null,
-        closingKm: data.closingKm ?? null,
-        claimedDistance,
-        travelAmount: data.travelAmount,
-        dailyAllowance: data.dailyAllowance,
-        totalAmount,
-        status: "SUBMITTED",
-        savedByClientAuth: true,
-        savedByHr: true,
-      },
-    });
+      const totalAmount = Number((data.travelAmount + data.dailyAllowance).toFixed(2));
+      const claimRef = await generateClaimRef();
 
-    // Save attachment records + run 100% local OCR (non-blocking if OCR fails)
-    for (let i = 0; i < savedFiles.length; i++) {
-      const sf = savedFiles[i];
-      const att = await prisma.attachment.create({
+      const claim = await prisma.tadaClaim.create({
         data: {
-          claimId: claim.id,
-          originalFilename: sf.originalFilename,
-          storedFilename: sf.storedFilename,
-          mimeType: sf.mimeType,
-          fileSize: sf.fileSize,
-          sha256Hash: sf.sha256Hash,
-          category: "BILL",
-          uploadedById: auth.user.id,
+          claimRef,
+          employeeId: employee.id,
+          cycleId: cycle.id,
+          travelDate,
+          fromLocation: data.fromLocation,
+          toLocation: data.toLocation,
+          purpose: data.purpose,
+          claimCategory: data.claimCategory,
+          travelMode: data.travelMode,
+          openingKm: data.openingKm ?? null,
+          closingKm: data.closingKm ?? null,
+          claimedDistance,
+          travelAmount: data.travelAmount,
+          dailyAllowance: data.dailyAllowance,
+          totalAmount,
+          status: "SUBMITTED",
+          savedByClientAuth: true,
+          savedByHr: true,
         },
       });
 
-      const ocrResult = await runLocalOcr(sf.fullPath, sf.mimeType);
-      const hasConfirmed = i === 0 && data.ocrConfirmed && Object.keys(data.ocrConfirmed).length > 0;
+      // Run 100% local OCR on EVERY uploaded file
+      for (let fi = 0; fi < savedFiles.length; fi++) {
+        const sf = savedFiles[fi];
+        const att = await prisma.attachment.create({
+          data: {
+            claimId: claim.id,
+            originalFilename: sf.originalFilename,
+            storedFilename: sf.storedFilename,
+            mimeType: sf.mimeType,
+            fileSize: sf.fileSize,
+            sha256Hash: sf.sha256Hash,
+            category: "BILL",
+            uploadedById: auth.user.id,
+          },
+        });
 
-      await prisma.ocrRecord.create({
-        data: {
-          attachmentId: att.id,
-          rawText: ocrResult.rawText,
-          extractedBillDate: ocrResult.extractedBillDate,
-          extractedBillNumber: ocrResult.extractedBillNumber,
-          extractedVendor: ocrResult.extractedVendor,
-          extractedFuelType: ocrResult.extractedFuelType,
-          extractedQuantity: ocrResult.extractedQuantity,
-          extractedRate: ocrResult.extractedRate,
-          extractedTotal: ocrResult.extractedTotal,
-          extractedVehicleNumber: ocrResult.extractedVehicleNumber,
-          confidenceJson: JSON.stringify(ocrResult.confidence),
-          confirmedValuesJson: hasConfirmed ? JSON.stringify(data.ocrConfirmed) : null,
-          confirmedById: hasConfirmed ? auth.user.id : null,
-          confirmedAt: hasConfirmed ? new Date() : null,
-          status: hasConfirmed ? "CONFIRMED" : ocrResult.status,
+        const ocrResult = await runLocalOcr(sf.fullPath, sf.mimeType);
+        const perFileConfirmed =
+          data.ocrConfirmedByFile?.[fi] ?? (fi === 0 ? data.ocrConfirmed : undefined);
+        const hasConfirmed =
+          perFileConfirmed && Object.keys(perFileConfirmed).length > 0;
+
+        await prisma.ocrRecord.create({
+          data: {
+            attachmentId: att.id,
+            rawText: ocrResult.rawText,
+            extractedBillDate: ocrResult.extractedBillDate,
+            extractedBillNumber: ocrResult.extractedBillNumber,
+            extractedVendor: ocrResult.extractedVendor,
+            extractedFuelType: ocrResult.extractedFuelType,
+            extractedQuantity: ocrResult.extractedQuantity,
+            extractedRate: ocrResult.extractedRate,
+            extractedTotal: ocrResult.extractedTotal,
+            extractedVehicleNumber: ocrResult.extractedVehicleNumber,
+            confidenceJson: JSON.stringify(ocrResult.confidence),
+            confirmedValuesJson: hasConfirmed ? JSON.stringify(perFileConfirmed) : null,
+            confirmedById: hasConfirmed ? auth.user.id : null,
+            confirmedAt: hasConfirmed ? new Date() : null,
+            status: hasConfirmed ? "CONFIRMED" : ocrResult.status,
+          },
+        });
+      }
+
+      await evaluateClaimFlags(claim.id);
+
+      await logAudit({
+        userId: auth.user.id,
+        action: "CLAIM_SUBMITTED",
+        entityType: "TadaClaim",
+        entityId: claim.id,
+        newValue: {
+          claimRef: claim.claimRef,
+          travelDate: dateKey(travelDate),
+          totalAmount: claim.totalAmount,
+          attachments: savedFiles.length,
         },
+        ipAddress: getClientIp(req),
       });
+
+      const fullClaim = await prisma.tadaClaim.findUnique({
+        where: { id: claim.id },
+        include: claimInclude,
+      });
+      if (fullClaim) createdClaims.push(fullClaim);
     }
 
-    // Evaluate all 9 automatic claim flags
-    await evaluateClaimFlags(claim.id);
-
-    await logAudit({
-      userId: auth.user.id,
-      action: "CLAIM_SUBMITTED",
-      entityType: "TadaClaim",
-      entityId: claim.id,
-      newValue: {
-        claimRef: claim.claimRef,
-        totalAmount: claim.totalAmount,
-        attachments: savedFiles.length,
-      },
-      ipAddress: getClientIp(req),
-    });
-
-    const fullClaim = await prisma.tadaClaim.findUnique({
-      where: { id: claim.id },
-      include: claimInclude,
-    });
-
-    return NextResponse.json({ claim: fullClaim }, { status: 201 });
+    return NextResponse.json(
+      { claim: createdClaims[0], claims: createdClaims },
+      { status: 201 }
+    );
   } catch (err) {
     console.error("Create claim error:", err);
-    return NextResponse.json({ error: "Failed to submit claim." }, { status: 500 });
+    return NextResponse.json({ error: "Failed to submit claim(s)." }, { status: 500 });
   }
 }

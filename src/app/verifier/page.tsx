@@ -14,6 +14,7 @@ import {
   Users,
   Search,
   Eye,
+  MessageSquare,
 } from "lucide-react";
 
 export default function VerifierDashboardPage() {
@@ -21,6 +22,7 @@ export default function VerifierDashboardPage() {
   const [search, setSearch] = useState("");
   const [filterMode, setFilterMode] = useState<"PENDING" | "ALL">("PENDING");
   const [selected, setSelected] = useState<ClaimListItem | null>(null);
+  const [modalTab, setModalTab] = useState<"details" | "messages">("details");
   const [helperEnabled, setHelperEnabled] = useState(false);
 
   async function load() {
@@ -67,7 +69,7 @@ export default function VerifierDashboardPage() {
     <AppShell
       role="VERIFIER"
       title="Verifier Dashboard (Level 1)"
-      subtitle="Inspect assigned employees' bills inline, check fuel & distance evidence, and route approved claims to Client Authoriser."
+      subtitle="Inspect assigned employees' bills inline, message submitters on clarifications, and route approved claims to HR TADA Coordinator (Level 2)."
     >
       <div className="space-y-6">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -203,8 +205,24 @@ export default function VerifierDashboardPage() {
                       <td className="py-3 pr-4">
                         <StatusBadge status={c.status} />
                       </td>
-                      <td className="py-3 text-right">
-                        <Button size="sm" onClick={() => setSelected(c)}>
+                      <td className="py-3 text-right whitespace-nowrap space-x-1.5">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => {
+                            setModalTab("messages");
+                            setSelected(c);
+                          }}
+                        >
+                          <MessageSquare className="h-3.5 w-3.5" /> Chat
+                        </Button>
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            setModalTab("details");
+                            setSelected(c);
+                          }}
+                        >
                           <Eye className="h-3.5 w-3.5" /> Review
                         </Button>
                       </td>
@@ -220,6 +238,7 @@ export default function VerifierDashboardPage() {
       {selected && (
         <ClaimDetailModal
           claim={selected}
+          initialTab={modalTab}
           onClose={() => setSelected(null)}
           onUpdated={load}
           canApproveRole="VERIFIER"

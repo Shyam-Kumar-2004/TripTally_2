@@ -6,10 +6,10 @@ import { logAudit } from "@/lib/audit";
 
 export async function GET(req: NextRequest) {
   const auth = await requireApiAuth(req, [
-    ROLES.HR_TADA_COORDINATOR,
     ROLES.ADMIN,
-    ROLES.VERIFIER,
+    ROLES.HR_TADA_COORDINATOR,
     ROLES.CLIENT_AUTHORISER,
+    ROLES.VERIFIER,
   ]);
   if (auth.error || !auth.user) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
@@ -18,27 +18,47 @@ export async function GET(req: NextRequest) {
   const where =
     auth.user.role === ROLES.VERIFIER ? { verifierId: auth.user.id } : {};
 
-  const employees = await prisma.employee.findMany({
-    where,
-    include: {
-      verifier: { select: { id: true, name: true, mobile: true } },
-      vehicles: true,
-      user: { select: { id: true, active: true, mustResetPassword: true } },
-      _count: { select: { claims: true } },
-    },
-    orderBy: { employeeId: "asc" },
-  });
+  const [employees, verifiers, hrCoordinators, clientAuthorisers] = await Promise.all([
+    prisma.employee.findMany({
+      where,
+      include: {
+        verifier: { select: { id: true, name: true, mobile: true } },
+        hrCoordinator: { select: { id: true, name: true, mobile: true } },
+        clientAuthoriser: { select: { id: true, name: true, mobile: true } },
+        vehicles: true,
+        user: { select: { id: true, active: true, mustResetPassword: true } },
+        _count: { select: { claims: true } },
+      },
+      orderBy: { employeeId: "asc" },
+    }),
+    prisma.user.findMany({
+      where: { role: ROLES.VERIFIER, active: true },
+      select: { id: true, name: true, mobile: true },
+    }),
+    prisma.user.findMany({
+      where: { role: ROLES.HR_TADA_COORDINATOR, active: true },
+      select: { id: true, name: true, mobile: true },
+    }),
+    prisma.user.findMany({
+      where: { role: ROLES.CLIENT_AUTHORISER, active: true },
+      select: { id: true, name: true, mobile: true },
+    }),
+  ]);
 
-  const verifiers = await prisma.user.findMany({
-    where: { role: ROLES.VERIFIER, active: true },
-    select: { id: true, name: true, mobile: true },
+  return NextResponse.json({
+    employees,
+    verifiers,
+    hrCoordinators,
+    clientAuthorisers,
   });
-
-  return NextResponse.json({ employees, verifiers });
 }
 
+/**
+ * App Admin creates employees and assigns their workflow chain:
+ * Employee -> Verifier (L1) -> HR TADA Coordinator (L2) -> Client Authoriser (L3)
+ */
 export async function POST(req: NextRequest) {
-  const auth = await requireApiAuth(req, [ROLES.HR_TADA_COORDINATOR, ROLES.ADMIN]);
+  const auth = await requireApiAuth(req, [ROLES.ADMIN]);
   if (auth.error || !auth.user) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
@@ -52,6 +72,8 @@ export async function POST(req: NextRequest) {
     const clientDivision = String(body.clientDivision ?? "").trim();
     const grade = String(body.grade ?? "Standard").trim();
     const verifierId = String(body.verifierId ?? "").trim() || null;
+    const hrCoordinatorId = String(body.hrCoordinatorId ?? "").trim() || null;
+    const clientAuthoriserId = String(body.clientAuthoriserId ?? "").trim() || null;
 
     if (!employeeId || !name || !/^\d{10}$/.test(mobile) || !clientDivision) {
       return NextResponse.json(
@@ -60,7 +82,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Create or link login user for employee
     let user = await prisma.user.findUnique({ where: { mobile } });
     if (!user) {
       const passwordHash = await hashPassword("TripTally@123");
@@ -85,9 +106,16 @@ export async function POST(req: NextRequest) {
         clientDivision,
         grade,
         verifierId,
+        hrCoordinatorId,
+        clientAuthoriserId,
         userId: user.id,
       },
-      include: { verifier: { select: { id: true, name: true } }, vehicles: true },
+      include: {
+        verifier: { select: { id: true, name: true } },
+        hrCoordinator: { select: { id: true, name: true } },
+        clientAuthoriser: { select: { id: true, name: true } },
+        vehicles: true,
+      },
     });
 
     await logAudit({
@@ -95,7 +123,7 @@ export async function POST(req: NextRequest) {
       action: "EMPLOYEE_CREATED",
       entityType: "Employee",
       entityId: employee.id,
-      newValue: { employeeId, name, clientDivision, verifierId },
+      newValue: { employeeId, name, clientDivision, verifierId, hrCoordinatorId, clientAuthoriserId },
       ipAddress: getClientIp(req),
     });
 
@@ -110,7 +138,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-  const auth = await requireApiAuth(req, [ROLES.HR_TADA_COORDINATOR, ROLES.ADMIN]);
+  const auth = await requireApiAuth(req, [ROLES.ADMIN]);
   if (auth.error || !auth.user) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
@@ -135,23 +163,46 @@ export async function PATCH(req: NextRequest) {
         grade: body.grade !== undefined ? String(body.grade).trim() : existing.grade,
         verifierId:
           body.verifierId !== undefined ? String(body.verifierId).trim() || null : existing.verifierId,
+        hrCoordinatorId:
+          body.hrCoordinatorId !== undefined
+            ? String(body.hrCoordinatorId).trim() || null
+            : existing.hrCoordinatorId,
+        clientAuthoriserId:
+          body.clientAuthoriserId !== undefined
+            ? String(body.clientAuthoriserId).trim() || null
+            : existing.clientAuthoriserId,
         active: body.active !== undefined ? Boolean(body.active) : existing.active,
+      },
+      include: {
+        verifier: { select: { id: true, name: true } },
+        hrCoordinator: { select: { id: true, name: true } },
+        clientAuthoriser: { select: { id: true, name: true } },
       },
     });
 
     await logAudit({
       userId: auth.user.id,
-      action: "EMPLOYEE_UPDATED",
+      action: "EMPLOYEE_WORKFLOW_UPDATED",
       entityType: "Employee",
       entityId: id,
-      previousValue: existing,
-      newValue: updated,
+      previousValue: {
+        verifierId: existing.verifierId,
+        hrCoordinatorId: existing.hrCoordinatorId,
+        clientAuthoriserId: existing.clientAuthoriserId,
+        clientDivision: existing.clientDivision,
+      },
+      newValue: {
+        verifierId: updated.verifierId,
+        hrCoordinatorId: updated.hrCoordinatorId,
+        clientAuthoriserId: updated.clientAuthoriserId,
+        clientDivision: updated.clientDivision,
+      },
       ipAddress: getClientIp(req),
     });
 
     return NextResponse.json({ employee: updated });
   } catch (err) {
     console.error("Update employee error:", err);
-    return NextResponse.json({ error: "Failed to update employee" }, { status: 400 });
+    return NextResponse.json({ error: "Failed to update employee workflow" }, { status: 400 });
   }
 }

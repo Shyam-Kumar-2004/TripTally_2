@@ -41,8 +41,10 @@ async function main() {
     users[u.mobile] = user;
   }
 
-  // 2. Seed 3 Employees
+  // 2. Seed 3 Employees (mapped to Verifier L1 -> HR L2 -> Client Authoriser L3)
   const verifierUser = users["9000000003"];
+  const hrUser = users["9000000002"];
+  const clientAuthUser = users["9000000004"];
   const employeesData = [
     {
       employeeId: "EMP001",
@@ -52,6 +54,8 @@ async function main() {
       clientDivision: "Infosys",
       grade: "L2",
       verifierId: verifierUser.id,
+      hrCoordinatorId: hrUser.id,
+      clientAuthoriserId: clientAuthUser.id,
       userId: users["9000000006"].id,
     },
     {
@@ -62,6 +66,8 @@ async function main() {
       clientDivision: "Infosys",
       grade: "L3",
       verifierId: verifierUser.id,
+      hrCoordinatorId: hrUser.id,
+      clientAuthoriserId: clientAuthUser.id,
       userId: users["9000000007"].id,
     },
     {
@@ -72,6 +78,8 @@ async function main() {
       clientDivision: "TCS",
       grade: "L2",
       verifierId: verifierUser.id,
+      hrCoordinatorId: hrUser.id,
+      clientAuthoriserId: clientAuthUser.id,
       userId: users["9000000008"].id,
     },
   ];

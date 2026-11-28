@@ -11,14 +11,13 @@ interface AuditRow {
   action: string;
   entityType: string;
   entityId: string;
-  previousValueJson: string | null;
   newValueJson: string | null;
   ipAddress: string | null;
   createdAt: string;
   user?: { name: string; role: string; mobile: string } | null;
 }
 
-export default function HrAuditReportsPage() {
+export default function AdminAuditLogsPage() {
   const [logs, setLogs] = useState<AuditRow[]>([]);
   const [search, setSearch] = useState("");
 
@@ -33,9 +32,9 @@ export default function HrAuditReportsPage() {
 
   return (
     <AppShell
-      role="HR_TADA_COORDINATOR"
-      title="Audit Trail & Compliance Export"
-      subtitle="Immutable record of logins, claim CRUD, OCR edits, approvals, batch freezes, invoices, and payments."
+      role="ADMIN"
+      title="Application Audit & Security Logs"
+      subtitle="Immutable platform activity history across user provisioning, workflow assignments, logins, claims, and policy updates."
     >
       <div className="space-y-5">
         <Card className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -85,7 +84,8 @@ export default function HrAuditReportsPage() {
                       {l.action}
                     </td>
                     <td className="py-3 pr-4 text-slate-300">
-                      {l.entityType} · <span className="font-mono text-slate-500">{l.entityId.slice(0, 10)}</span>
+                      {l.entityType} ·{" "}
+                      <span className="font-mono text-slate-500">{l.entityId.slice(0, 10)}</span>
                     </td>
                     <td className="py-3 pr-4 font-mono text-[11px] text-slate-400 max-w-xs truncate">
                       {l.newValueJson || "—"}
