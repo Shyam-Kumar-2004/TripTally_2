@@ -80,13 +80,13 @@ export default function LoginPage() {
               <TripTallyLogo size={34} />
             </div>
 
-            <div className="rounded-2xl overflow-hidden border border-violet-400/30 shadow-glow-sm">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/logo.jpg"
-                alt="TripTally — Claim, Track, Approve"
-                className="w-full h-40 object-cover"
-              />
+            <div className="rounded-2xl overflow-hidden border border-[#5FA8D3]/30 bg-gradient-to-br from-[#1B4965] via-[#215575] to-[#3A6F8F] p-6 flex flex-col items-center justify-center text-center relative shadow-soft-md">
+              <div className="pointer-events-none absolute -top-10 -right-10 w-36 h-36 rounded-full bg-[#5FA8D3]/20 blur-2xl" />
+              <div className="pointer-events-none absolute -bottom-10 -left-10 w-36 h-36 rounded-full bg-[#62B6CB]/20 blur-2xl" />
+              <TripTallyLogo size={56} forceLightText />
+              <p className="text-[11px] font-medium tracking-widest uppercase text-[#5FA8D3] mt-3">
+                Claim · Track · Approve
+              </p>
             </div>
 
             <div>

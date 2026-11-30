@@ -4,14 +4,14 @@
   "description": "Claim, Track & Approve Travel and Daily Allowance securely from any device.",
   "start_url": "/login",
   "display": "standalone",
-  "background_color": "#050611",
-  "theme_color": "#7c3aed",
+  "background_color": "#EDF7FC",
+  "theme_color": "#1B4965",
   "orientation": "portrait-primary",
   "icons": [
     {
-      "src": "/logo.jpg",
-      "sizes": "512x512",
-      "type": "image/jpeg",
+      "src": "/logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
       "purpose": "any maskable"
     }
   ]

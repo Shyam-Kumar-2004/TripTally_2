@@ -53,7 +53,10 @@ export async function POST(req: NextRequest) {
     fs.writeFileSync(tmpPath, buffer);
 
     try {
-      const ocr = await runLocalOcr(tmpPath, mime);
+      const modeRaw = String(formData.get("mode") ?? "auto").toLowerCase();
+      const ocrMode =
+        modeRaw === "handwritten" || modeRaw === "printed" ? modeRaw : "auto";
+      const ocr = await runLocalOcr(tmpPath, mime, ocrMode);
       return NextResponse.json({
         ocr,
         mimeType: mime,

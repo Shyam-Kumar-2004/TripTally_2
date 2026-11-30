@@ -1,0 +1,1 @@
+# TripTally Specialised OCR Service

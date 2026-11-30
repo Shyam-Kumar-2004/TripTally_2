@@ -44,6 +44,11 @@ interface FileOcrItem {
   previewUrl: string | null;
   scanning: boolean;
   confidence: number;
+  amountConfidence: number;
+  dateConfidence: number;
+  amountStatus: "VERIFIED" | "NEEDS_REVIEW" | "NOT_FOUND" | "INVALID";
+  dateStatus: "VERIFIED" | "NEEDS_REVIEW" | "NOT_FOUND" | "INVALID";
+  modelUsed?: string;
   duplicateWarning: string | null;
   billDate: string;
   billNumber: string;
@@ -201,6 +206,10 @@ export default function NewClaimPage() {
       previewUrl: f.type.startsWith("image/") ? URL.createObjectURL(f) : null,
       scanning: true,
       confidence: 0,
+      amountConfidence: 0,
+      dateConfidence: 0,
+      amountStatus: "NOT_FOUND",
+      dateStatus: "NOT_FOUND",
       duplicateWarning: null,
       billDate: "",
       billNumber: "",
@@ -252,6 +261,11 @@ export default function NewClaimPage() {
             updateAttachment(entryKey, targetIdx, {
               scanning: false,
               confidence: o.confidence?.overall ?? 0,
+              amountConfidence: o.confidence?.total ?? 0,
+              dateConfidence: o.confidence?.date ?? 0,
+              amountStatus: o.amountStatus ?? "NEEDS_REVIEW",
+              dateStatus: o.dateStatus ?? "NEEDS_REVIEW",
+              modelUsed: o.modelUsed,
               duplicateWarning: data.duplicateWarning || null,
               billDate: o.extractedBillDate || "",
               billNumber: o.extractedBillNumber || "",
@@ -587,43 +601,72 @@ export default function NewClaimPage() {
                           )}
 
                           {!att.scanning && (
-                            <div className="grid grid-cols-2 gap-2 text-xs">
-                              <Input
-                                placeholder="Bill Date (YYYY-MM-DD)"
-                                value={att.billDate}
-                                onChange={(e) =>
-                                  updateAttachment(en.key, fIdx, { billDate: e.target.value })
-                                }
-                                className="py-1.5 text-xs"
-                              />
-                              <Input
-                                placeholder="Vendor"
-                                value={att.vendor}
-                                onChange={(e) =>
-                                  updateAttachment(en.key, fIdx, { vendor: e.target.value })
-                                }
-                                className="py-1.5 text-xs"
-                              />
-                              <Input
-                                type="number"
-                                step="0.01"
-                                placeholder="Bill Total (₹)"
-                                value={att.total}
-                                onChange={(e) =>
-                                  updateAttachment(en.key, fIdx, { total: e.target.value })
-                                }
-                                className="py-1.5 text-xs"
-                              />
-                              <Input
-                                placeholder="Vehicle #"
-                                value={att.vehicleNumber}
-                                onChange={(e) =>
-                                  updateAttachment(en.key, fIdx, {
-                                    vehicleNumber: e.target.value.toUpperCase(),
-                                  })
-                                }
-                                className="py-1.5 text-xs"
-                              />
+                            <div className="space-y-2">
+                              {(!att.billDate || !att.total) && (
+                                <p className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-lg px-2.5 py-1.5">
+                                  We couldn&apos;t confidently identify the bill amount or date. Please verify and enter the details manually.
+                                </p>
+                              )}
+                              <div className="grid grid-cols-2 gap-2 text-xs">
+                                <div className="space-y-1">
+                                  <div className="flex items-center justify-between text-[10px]">
+                                    <span className="font-semibold text-slate-300">Bill Date</span>
+                                    <span
+                                      className={
+                                        att.dateConfidence >= 90
+                                          ? "text-emerald-400 font-semibold"
+                                          : att.dateConfidence >= 70
+                                          ? "text-amber-400 font-semibold"
+                                          : "text-rose-400 font-semibold"
+                                      }
+                                    >
+                                      {att.dateConfidence >= 90
+                                        ? `High (${att.dateConfidence}%)`
+                                        : att.dateConfidence >= 70
+                                        ? `Review (${att.dateConfidence}%)`
+                                        : "Manual Entry"}
+                                    </span>
+                                  </div>
+                                  <Input
+                                    placeholder="Bill Date (YYYY-MM-DD)"
+                                    value={att.billDate}
+                                    onChange={(e) =>
+                                      updateAttachment(en.key, fIdx, { billDate: e.target.value })
+                                    }
+                                    className="py-1.5 text-xs"
+                                  />
+                                </div>
+                                <div className="space-y-1">
+                                  <div className="flex items-center justify-between text-[10px]">
+                                    <span className="font-semibold text-slate-300">Bill Amount (₹)</span>
+                                    <span
+                                      className={
+                                        att.amountConfidence >= 90
+                                          ? "text-emerald-400 font-semibold"
+                                          : att.amountConfidence >= 70
+                                          ? "text-amber-400 font-semibold"
+                                          : "text-rose-400 font-semibold"
+                                      }
+                                    >
+                                      {att.amountConfidence >= 90
+                                        ? `High (${att.amountConfidence}%)`
+                                        : att.amountConfidence >= 70
+                                        ? `Review (${att.amountConfidence}%)`
+                                        : "Manual Entry"}
+                                    </span>
+                                  </div>
+                                  <Input
+                                    type="number"
+                                    step="0.01"
+                                    placeholder="Bill Total (₹)"
+                                    value={att.total}
+                                    onChange={(e) =>
+                                      updateAttachment(en.key, fIdx, { total: e.target.value })
+                                    }
+                                    className="py-1.5 text-xs"
+                                  />
+                                </div>
+                              </div>
                             </div>
                           )}
                         </div>

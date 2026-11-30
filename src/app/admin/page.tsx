@@ -10,7 +10,6 @@ import {
   SlidersHorizontal,
   GitBranch,
   ArrowRight,
-  ShieldAlert,
 } from "lucide-react";
 
 export default function AdminOverviewPage() {
@@ -39,21 +38,6 @@ export default function AdminOverviewPage() {
       subtitle="Full app governance: create users & employees, assign approval workflows, configure cycles & policies, and inspect app audit logs."
     >
       <div className="space-y-6">
-        {/* Role Boundary Banner: App Admin != HR Admin */}
-        <Card className="border-violet-400/30 bg-violet-500/[0.07] flex items-start gap-3">
-          <ShieldAlert className="h-5 w-5 text-cyan-300 shrink-0 mt-0.5" />
-          <div className="text-xs text-slate-300 leading-relaxed">
-            <strong className="text-white">App Administrator Scope (Not HR Admin):</strong> You have
-            full application control to create employees, manage user roles, assign the{" "}
-            <span className="text-cyan-300 font-semibold">
-              Employee → Verifier (L1) → HR TADA (L2) → Client Authoriser (L3)
-            </span>{" "}
-            workflow chain, manage allowance policies &amp; claim cycles, and audit system security.
-            Operational TADA claim approvals, batch freezing, and client invoice sharing are
-            strictly separated to Verifier, HR TADA Coordinator, Client Authoriser, and Finance.
-          </div>
-        </Card>
-
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <KpiCard
             title="App Users"
